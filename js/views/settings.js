@@ -3,6 +3,7 @@
 import { h, mount } from '../dom.js';
 import {
   state, settings, savePrefs, load, save, serialize, clearCache, importDoc, startEmpty,
+  switchRepo, forgetToken,
 } from '../store.js';
 import { checkRepo, getFile } from '../github.js';
 import { validateDoc } from '../model.js';
@@ -34,9 +35,9 @@ export function renderSettings(root, ctx) {
             ' only, with Contents: Read and write and nothing else. Paste it here; it is never written into any file in the public repo.'),
         ),
         h('div.field', h('label', { for: 'owner' }, 'Owner'),
-          h('input#owner', { type: 'text', value: settings.owner, onchange: e => { settings.owner = e.target.value.trim(); ctx.rerender(); } })),
+          h('input#owner', { type: 'text', value: settings.owner, onchange: e => changeRepo({ owner: e.target.value }, e.target, ctx) })),
         h('div.field', h('label', { for: 'repo' }, 'Data repo'),
-          h('input#repo', { type: 'text', value: settings.repo, onchange: e => { settings.repo = e.target.value.trim(); ctx.rerender(); } })),
+          h('input#repo', { type: 'text', value: settings.repo, onchange: e => changeRepo({ repo: e.target.value }, e.target, ctx) })),
       ),
       tokenStatus(),
       h('div.actions',
@@ -61,8 +62,18 @@ export function renderSettings(root, ctx) {
         settings.hasToken
           ? h('button.danger', {
             onclick: () => {
-              if (!confirm('Forget the token on this device? Your data stays on GitHub.')) return;
-              settings.token = '';
+              const unsaved = state.dirty
+                ? '\n\nThis device has unsaved edits. Without a token they cannot be saved — export them first if you want them.'
+                : '';
+              if (!confirm(`Forget the token on this device? Your data stays on GitHub.${unsaved}`)) return;
+              // The cached copy is your reading data in this browser's storage.
+              // Keeping it is handy on your own machine; on a shared or
+              // borrowed one it is exactly what forgetting the token is for.
+              const clearData = confirm('Also remove the copy of your reading data stored in this browser?\n\n'
+                + 'OK removes it — choose this on a shared or borrowed machine.\n'
+                + 'Cancel keeps it here, readable but not editable until a token is added again.');
+              forgetToken({ clearData });
+              ctx.toast(clearData ? 'Token and local copy removed.' : 'Token forgotten. The local copy is still here.');
               ctx.rerender();
             },
           }, 'Forget token')
@@ -141,6 +152,30 @@ export function renderSettings(root, ctx) {
       ),
     ),
   );
+}
+
+/**
+ * Change the owner or the repo. Everything loaded belongs to the old one, so
+ * switchRepo() drops it and loads the new repo afresh; unsaved edits are the
+ * one thing worth stopping for.
+ */
+function changeRepo(patch, input, ctx) {
+  const from = `${settings.owner}/${settings.repo}`;
+  const owner = (patch.owner ?? settings.owner).trim();
+  const repo = (patch.repo ?? settings.repo).trim();
+  const restore = () => { input.value = patch.owner != null ? settings.owner : settings.repo; };
+  // An emptied field would silently fall back to the built-in default repo;
+  // treat it as a slip and put the current value back.
+  if (!owner || !repo) { restore(); return; }
+  if (owner === settings.owner && repo === settings.repo) return;
+  if (state.dirty && !confirm(`This device has unsaved edits to ${from}. Switching to `
+    + `${owner}/${repo} discards them.\n\n`
+    + 'Cancel, then Save or Export, if you want to keep them. Switch anyway?')) {
+    restore();
+    return;
+  }
+  switchRepo({ owner, repo });
+  ctx.rerender();
 }
 
 function tokenStatus() {

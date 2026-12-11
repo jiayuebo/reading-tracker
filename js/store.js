@@ -327,6 +327,11 @@ export async function save({ auto = false, message } = {}) {
   state.doc.updated = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
   const text = serialize(state.doc);
   const editsAtStart = edits;
+  // The document this save belongs to. If it has been replaced by the time the
+  // PUT answers — a repo switch, a forgotten token, a forced reload — the
+  // answer is about a document no longer on screen, and must not stamp its sha
+  // or its status onto the one that is.
+  const doc = state.doc;
 
   try {
     const r = await putFile({
@@ -334,6 +339,7 @@ export async function save({ auto = false, message } = {}) {
       text, sha: state.sha, message: message || `Update data.json (${new Date().toLocaleString()})`,
     });
     saving = false;
+    if (state.doc !== doc) return false;
     state.sha = r.sha;
     state.savedAt = new Date();
     state.message = '';
@@ -352,6 +358,7 @@ export async function save({ auto = false, message } = {}) {
     return true;
   } catch (e) {
     saving = false;
+    if (state.doc !== doc) return false;
     if (e.kind === 'conflict') {
       await enterConflict(e);
       return false;
@@ -454,6 +461,69 @@ export function startEmpty() {
   state.loadedFrom = 'new';
   state.status = settings.hasToken ? 'clean' : 'notoken';
   emit();
+}
+
+// ── switching source, forgetting the device ─────────────────────────
+
+/** Drop the document in memory, and everything tied to where it came from. */
+function unload() {
+  cancelAutosave();
+  saveQueued = false;
+  state.doc = null;
+  state.rev++;
+  state.sha = null;
+  state.dirty = false;
+  state.conflict = null;
+  state.pendingRestore = null;
+  state.error = null;
+  state.savedAt = null;
+  state.loadedFrom = null;
+}
+
+/**
+ * Point the app at a different data repository.
+ *
+ * The document in memory, its sha and the local cache all belong to the repo
+ * they came from. Keeping them across a change meant the next autosave PUT
+ * this repo's data into the other one, quoting a sha from the wrong history;
+ * and a dirty cache from the old repo would have been offered for "restore"
+ * into the new. So all three go, and the new repo is loaded from scratch.
+ * The caller confirms first when there are unsaved edits.
+ */
+export function switchRepo({ owner, repo }) {
+  const o = (owner ?? settings.owner).trim();
+  const r = (repo ?? settings.repo).trim();
+  if (o === settings.owner && r === settings.repo) return;
+  settings.owner = o;
+  settings.repo = r;
+  unload();
+  clearCache();
+  emit();
+  return load({ force: true });
+}
+
+/**
+ * Forget the token, and optionally this device's copy of the data.
+ *
+ * Without `clearData`, the cached document stays readable here — useful on
+ * your own machine, and the old behaviour. With it, nothing private is left in
+ * this browser profile, which is what forgetting a token on a borrowed or
+ * shared machine is for.
+ */
+export function forgetToken({ clearData = false } = {}) {
+  settings.token = '';
+  cancelAutosave();
+  if (clearData) {
+    unload();
+    clearCache();
+    state.status = 'notoken';
+    state.message = 'Token and local copy removed from this device.';
+    emit();
+    return;
+  }
+  // Re-enter through load() so the status says "no token" rather than still
+  // claiming to be synced, and the cached copy stays on screen read-only.
+  load();
 }
 
 // ── ambient ─────────────────────────────────────────────────────────

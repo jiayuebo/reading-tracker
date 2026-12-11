@@ -19,7 +19,7 @@ import { state, savePrefs, mutate } from '../store.js';
 import {
   childIndex, byIdIndex, containerName, unreadPrerequisites, groupKey, MAX_DEPTH, descendantIds,
   authorLine, priority, isScored, scores, sortKeyTitle, fold, matchesQuery, todayISO, orderOf,
-  poolEligible, inPool,
+  poolEligible, inPool, removeTexts,
 } from '../model.js';
 import { rowPicker } from './row-picker.js';
 import { rereadDialog } from './dialogs.js';
@@ -211,11 +211,10 @@ function applyToPicked(picked, { fits, change, did, verb }, ctx) {
 /**
  * Delete the selected rows and every reference to them.
  *
- * A row id is pointed at from four places, and leaving any of them behind
- * leaves the file quietly inconsistent: a child's `parent_id`, another text's
- * `prerequisite_ids`, and a subject topic's `text_ids`. Children of a deleted
- * row that are not themselves selected are promoted to top level rather than
- * left pointing at nothing.
+ * The reference cleanup is removeTexts() in model.js, shared with the delete
+ * on the detail view so the two can never disagree about what a delete
+ * touches. Children of a deleted row that are not themselves selected are
+ * promoted to top level rather than left pointing at nothing.
  */
 function deletePicked(picked, byId, children, ctx) {
   const ids = new Set(picked.map(t => t.id));
@@ -240,22 +239,7 @@ function deletePicked(picked, byId, children, ctx) {
   ].filter(x => x !== null);
   if (!confirm(lines.join('\n'))) return;
 
-  mutate(d => {
-    d.texts = d.texts.filter(t => !ids.has(t.id));
-    for (const t of d.texts) {
-      if (t.parent_id && ids.has(t.parent_id)) t.parent_id = null;
-      if ((t.prerequisite_ids || []).some(x => ids.has(x))) {
-        t.prerequisite_ids = t.prerequisite_ids.filter(x => !ids.has(x));
-      }
-    }
-    for (const sub of d.subjects || []) {
-      for (const tp of sub.topics || []) {
-        if ((tp.text_ids || []).some(x => ids.has(x))) {
-          tp.text_ids = tp.text_ids.filter(x => !ids.has(x));
-        }
-      }
-    }
-  });
+  mutate(d => { removeTexts(d, ids); });
   selected.clear();
   ctx.toast(`Deleted ${picked.length} row${picked.length === 1 ? '' : 's'}`
     + (orphans.length ? `; moved ${orphans.length} to the top level.` : '.')

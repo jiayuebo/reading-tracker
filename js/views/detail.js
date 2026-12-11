@@ -6,7 +6,7 @@ import { state, mutate } from '../store.js';
 import {
   TYPES, STATUSES, SOURCES, STATUS_LABEL, childIndex, byIdIndex, descendantIds,
   containerName, unreadPrerequisites, quadrant, scores, todayISO, sortKeyTitle, poolEligible, orderOf,
-  REREAD_KINDS,
+  REREAD_KINDS, removeTexts,
 } from '../model.js';
 import { lookupPanel, lookupEnabled } from './lookup-ui.js';
 import { applyCandidate, describe } from '../lookup.js';
@@ -195,9 +195,20 @@ export function renderDetail(root, ctx, id) {
       h('p.hint', 'Deleting a row is not the same as abandoning it. Abandoned is a first-class outcome and worth keeping (spec §3).'),
       h('button.danger', {
         onclick: () => {
-          if (kids.length && !confirm(`${kids.length} rows point at this one as their parent. They will keep a dangling parent_id. Delete anyway?`)) return;
-          if (!confirm(`Delete “${t.title}” permanently from data.json?`)) return;
-          mutate(d => { d.texts = d.texts.filter(x => x.id !== t.id); });
+          // One confirm, saying everything the delete does — the same cleanup
+          // as the queue's bulk delete, via removeTexts().
+          const lines = [`Delete “${t.title || '(untitled)'}” permanently from data.json?`];
+          if (kids.length) {
+            lines.push('', kids.length === 1
+              ? '1 row is nested under it. It will be moved to the top level.'
+              : `${kids.length} rows are nested under it. They will be moved to the top level.`);
+          }
+          lines.push('', 'Links to it from other texts, subjects, projects and courses are removed too. '
+            + 'The previous version stays in the repository history.');
+          if (!confirm(lines.join('\n'))) return;
+          mutate(d => { removeTexts(d, [t.id]); });
+          ctx.toast(`Deleted “${(t.title || 'untitled').slice(0, 40)}”.`
+            + (kids.length ? ` Moved ${kids.length} nested row${kids.length === 1 ? '' : 's'} to the top level.` : ''));
           location.hash = '#/queue';
         },
       }, 'Delete this text'),

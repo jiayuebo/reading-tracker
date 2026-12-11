@@ -147,6 +147,57 @@ export function descendantIds(id, children) {
   return out;
 }
 
+/**
+ * Delete texts and every reference to them. Call inside mutate().
+ *
+ * A text id is pointed at from all of these, and a delete that misses one
+ * leaves the file quietly inconsistent — an id that resolves to nothing, which
+ * every reader of that field then has to defend against:
+ *
+ *   texts[].parent_id                    children are promoted to top level
+ *   texts[].prerequisite_ids
+ *   subjects[].topics[].text_ids
+ *   projects[].text_ids
+ *   projects[].questions[].text_ids
+ *   courses[].sessions[].text_ids        and optional_ids
+ *
+ * Comparisons are deliberately left alone. §3 makes them an append-only record
+ * of judgements actually made, and fitBT already ignores any id it is not
+ * given, so an answer about a deleted text costs nothing and erases no history.
+ *
+ * A key is only rewritten when it actually held a deleted id, so the save's
+ * diff shows the deletion and nothing else.
+ *
+ * @param {object} d the document
+ * @param {Iterable<string>} idList
+ * @returns {{ removed: number, promoted: number }}
+ */
+export function removeTexts(d, idList) {
+  const ids = new Set(idList);
+  const prune = (arr) => (arr || []).some(x => ids.has(x)) ? arr.filter(x => !ids.has(x)) : null;
+  const before = (d.texts || []).length;
+  d.texts = (d.texts || []).filter(t => !ids.has(t.id));
+  let promoted = 0;
+  for (const t of d.texts) {
+    if (t.parent_id && ids.has(t.parent_id)) { t.parent_id = null; promoted++; }
+    const p = prune(t.prerequisite_ids); if (p) t.prerequisite_ids = p;
+  }
+  for (const sub of d.subjects || []) {
+    for (const tp of sub.topics || []) { const p = prune(tp.text_ids); if (p) tp.text_ids = p; }
+  }
+  for (const pr of d.projects || []) {
+    const p = prune(pr.text_ids); if (p) pr.text_ids = p;
+    for (const q of pr.questions || []) { const qp = prune(q.text_ids); if (qp) q.text_ids = qp; }
+  }
+  for (const c of d.courses || []) {
+    for (const s of c.sessions || []) {
+      const a = prune(s.text_ids); if (a) s.text_ids = a;
+      const o = prune(s.optional_ids); if (o) s.optional_ids = o;
+    }
+  }
+  return { removed: before - d.texts.length, promoted };
+}
+
 export function unreadPrerequisites(t, byId) {
   return (t.prerequisite_ids || [])
     .map(id => byId.get(id))

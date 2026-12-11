@@ -23,10 +23,10 @@ globalThis.window = { addEventListener() {} };
 // ── fake GitHub ─────────────────────────────────────────────────────
 
 const gh = {
-  text: '', sha: '', n: 0, putDelay: 0, puts: [], down: false,
+  text: '', sha: '', n: 0, putDelay: 0, puts: [], putUrls: [], down: false,
   reset(doc) {
     this.text = JSON.stringify(doc, null, 2);
-    this.sha = 'sha0'; this.n = 0; this.putDelay = 0; this.puts = []; this.down = false;
+    this.sha = 'sha0'; this.n = 0; this.putDelay = 0; this.puts = []; this.putUrls = []; this.down = false;
   },
   /** Someone else saves from another device. */
   externalEdit(fn) {
@@ -48,6 +48,7 @@ globalThis.fetch = async (url, init = {}) => {
     const body = JSON.parse(init.body);
     await sleep(gh.putDelay);
     gh.puts.push(body.sha);
+    gh.putUrls.push(url);
     if (body.sha !== gh.sha) return reply(409, { message: 'is at x but expected y; does not match' });
     gh.text = Buffer.from(body.content, 'base64').toString('utf8');
     gh.sha = `sha${++gh.n}`;
@@ -243,4 +244,69 @@ test('a failed save retries by itself when the browser still thinks it is online
   await sleep(10);
   assert.equal(gh.doc().texts[0].title, 'pending');
   assert.equal(S.state.status, 'saved');
+});
+
+// ── 5. switching the data repo ──────────────────────────────────────
+
+test('switching repo drops the old document, sha and cache, and loads afresh', async (t) => {
+  const S = await freshStore(t);
+  retitle(S, 'edit meant for the old repo');
+  S.cancelAutosave();
+  gh.externalEdit(d => { d.texts[0].title = 'new repo content'; });
+
+  await S.switchRepo({ repo: 'other-data' });
+  assert.equal(S.settings.repo, 'other-data');
+  assert.equal(title(S), 'new repo content');
+  assert.equal(S.state.dirty, false);
+  assert.equal(S.state.pendingRestore, null, 'the old repo\'s edits are not offered for restore');
+  assert.equal(cache().doc.texts[0].title, 'new repo content');
+  assert.equal(gh.puts.length, 0, 'nothing was written anywhere');
+
+  retitle(S, 'edit to the new repo');
+  await S.save();
+  assert.match(gh.putUrls[0], /\/repos\/jiayuebo\/other-data\//);
+});
+
+test('a save still in flight when the repo changes does not touch the new document', async (t) => {
+  const S = await freshStore(t);
+  retitle(S, 'old');
+  gh.putDelay = 30;
+  const p = S.save();
+  await sleep(5);
+  gh.putDelay = 0;
+  await S.switchRepo({ repo: 'other-data' });
+  const shaAfterSwitch = S.state.sha;
+  await p;
+  assert.equal(S.state.sha, shaAfterSwitch, 'the late answer did not overwrite the sha');
+  assert.equal(S.state.status, 'clean');
+});
+
+test('switching to the same repo is a no-op', async (t) => {
+  const S = await freshStore(t);
+  retitle(S, 'keep me');
+  S.cancelAutosave();
+  await S.switchRepo({ owner: S.settings.owner, repo: S.settings.repo });
+  assert.equal(title(S), 'keep me');
+  assert.equal(S.state.dirty, true);
+});
+
+// ── 6. forgetting the token ─────────────────────────────────────────
+
+test('forgetting the token and the data leaves nothing private behind', async (t) => {
+  const S = await freshStore(t);
+  S.forgetToken({ clearData: true });
+  assert.equal(ls.get('rt.token'), undefined);
+  assert.equal(ls.get('rt.cache'), undefined);
+  assert.equal(S.state.doc, null);
+  assert.equal(S.state.status, 'notoken');
+});
+
+test('forgetting only the token keeps the cached copy, read-only', async (t) => {
+  const S = await freshStore(t);
+  S.forgetToken();
+  await sleep(0);
+  assert.equal(ls.get('rt.token'), undefined);
+  assert.equal(cache().doc.texts[0].title, 'A');
+  assert.equal(title(S), 'A');
+  assert.equal(S.state.status, 'notoken');
 });
