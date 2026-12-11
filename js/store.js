@@ -108,6 +108,12 @@ export function serialize(doc = state.doc) {
 
 function writeCache() {
   if (!state.doc) return;
+  // While the restore offer is open, the cache holds the only copy of this
+  // device's unsaved edits — the document in memory is GitHub's. Writing it now
+  // would overwrite those edits before the reader has chosen, and a reload or a
+  // closed tab would then lose them without the question ever being answered.
+  // resolveRestore() writes the cache once the choice is made.
+  if (state.pendingRestore) return;
   try {
     localStorage.setItem(LS.cache, JSON.stringify({
       doc: state.doc,
@@ -117,7 +123,7 @@ function writeCache() {
       cachedAt: new Date().toISOString(),
     }));
   } catch (e) {
-    // ~300 KB fits comfortably in a 5 MB quota; if it ever does not, say so
+    // Under 1 MB fits comfortably in a 5 MB quota; if it ever does not, say so
     // rather than letting the mirror silently stop working.
     state.message = 'Local backup failed (storage full). Your edits exist only in this tab until you save.';
     console.warn('cache write failed', e);
@@ -131,13 +137,34 @@ export function clearCache() { lsSet(LS.cache, null); }
 
 let autosaveTimer = null;
 
+/**
+ * Counts edits to the document. A save notes the count when it serializes and
+ * compares on success: if it moved, something was edited while the PUT was in
+ * flight, and that edit is not on GitHub yet — so the document stays dirty.
+ */
+let edits = 0;
+
+/**
+ * True while a PUT is outstanding. Kept apart from `state.status` because an
+ * edit during the save must not be able to clear it: when it could, a second
+ * save started alongside the first with the same base sha, and GitHub answered
+ * it with a 409 against this device's own write.
+ */
+let saving = false;
+
+/** A save asked for while another was in flight; run it as soon as that lands. */
+let saveQueued = false;
+
 /** Every change to the document goes through here. */
 export function mutate(fn) {
   if (!state.doc) return;
   fn(state.doc);
+  edits++;
   state.rev++;
   state.dirty = true;
-  if (state.status !== 'conflict') {
+  // Neither a conflict nor an in-flight save is something an edit resolves, so
+  // the indicator keeps saying so.
+  if (state.status !== 'conflict' && state.status !== 'saving') {
     state.status = 'dirty';
     state.message = '';
   }
@@ -146,11 +173,18 @@ export function mutate(fn) {
   emit();
 }
 
-function scheduleAutosave() {
+function scheduleAutosave(ms = AUTOSAVE_MS) {
   clearTimeout(autosaveTimer);
   if (!settings.hasToken || state.status === 'conflict') return;
-  autosaveTimer = setTimeout(() => { save({ auto: true }); }, AUTOSAVE_MS);
+  autosaveTimer = setTimeout(() => { save({ auto: true }); }, ms);
 }
+
+/** Failures worth trying again on their own: the network and GitHub's 5xx. */
+function transient(e) {
+  return e && (e.kind === 'network' || e.kind === 'server');
+}
+
+const RETRY_MS = 30000;
 
 export function cancelAutosave() { clearTimeout(autosaveTimer); }
 
@@ -216,6 +250,11 @@ export async function load({ force = false } = {}) {
 
   // Spec §2: if the cached copy is newer than the remote, offer to restore.
   // Never decide this silently in either direction.
+  //
+  // A forced load is an explicit "use GitHub's copy" (Reload, Clear cache), so
+  // it withdraws any offer still open; otherwise the cache would stay frozen
+  // behind it.
+  if (force) state.pendingRestore = null;
   if (!force && cache && cache.doc && cache.dirty) {
     state.pendingRestore = {
       cachedAt: cache.cachedAt,
@@ -234,7 +273,7 @@ export async function load({ force = false } = {}) {
   state.status = 'clean';
   state.savedAt = null;
   state.message = '';
-  writeCache();
+  writeCache(); // a no-op while a restore offer is open; see writeCache
   emit();
 }
 
@@ -267,35 +306,54 @@ export async function save({ auto = false, message } = {}) {
     emit();
     return false;
   }
-  if (state.status === 'saving') return false;
   if (state.status === 'conflict') return false;
+  if (saving) {
+    // Not refused outright: an explicit save pressed mid-flight is a request
+    // to get the latest edits up, and it is honoured once the base sha is
+    // known. An autosave needs no queueing — the success path reschedules one.
+    if (!auto) saveQueued = true;
+    return false;
+  }
   // Nothing to write. Cmd-S on a clean document should not mint an empty commit.
   if (!state.dirty) return true;
 
   clearTimeout(autosaveTimer);
+  saving = true;
+  saveQueued = false;
   state.status = 'saving';
   state.message = auto ? 'Autosaving…' : 'Saving…';
   emit();
 
   state.doc.updated = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
   const text = serialize(state.doc);
+  const editsAtStart = edits;
 
   try {
     const r = await putFile({
       owner: settings.owner, repo: settings.repo, path: settings.path, token: settings.token,
       text, sha: state.sha, message: message || `Update data.json (${new Date().toLocaleString()})`,
     });
+    saving = false;
     state.sha = r.sha;
-    state.dirty = false;
     state.savedAt = new Date();
-    state.status = 'saved';
     state.message = '';
+    // Anything edited while the PUT was in flight is in memory but not in the
+    // commit that just landed. Saying "saved" would clear the unload guard and
+    // mark the cache clean, and the edit would be lost on the next reload.
+    const later = edits !== editsAtStart;
+    state.dirty = later;
+    state.status = later ? 'dirty' : 'saved';
     writeCache();
     emit();
+    if (later) {
+      if (saveQueued) return save({ message });
+      scheduleAutosave();
+    }
     return true;
   } catch (e) {
+    saving = false;
     if (e.kind === 'conflict') {
-      await enterConflict(text, e);
+      await enterConflict(e);
       return false;
     }
     state.status = e.kind === 'network' ? 'offline' : 'error';
@@ -303,6 +361,12 @@ export async function save({ auto = false, message } = {}) {
     state.message = e.message;
     writeCache(); // the edits are still local and still dirty
     emit();
+    // A dropped connection gets its own retry from the `online` event; this
+    // covers the cases that event never reports — GitHub down, or a network
+    // the browser believes is up — so the edits do not sit unsaved until the
+    // next keystroke happens to reschedule an autosave.
+    const knownOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (transient(e) && !knownOffline) scheduleAutosave(RETRY_MS);
     return false;
   }
 }
@@ -311,8 +375,12 @@ export async function save({ auto = false, message } = {}) {
  * Spec §2: on 409, refetch, say plainly what happened, and hand the user their
  * pending edits as copyable JSON. No automatic merge — a single-file store has
  * no safe three-way merge, and a wrong one loses rows silently.
+ *
+ * The local text is taken from memory once the refetch is back, not from what
+ * the failed save sent: edits made during that save, or during the refetch,
+ * are part of what the reader stands to lose and belong in the dump.
  */
-async function enterConflict(localText, err) {
+async function enterConflict(err) {
   state.status = 'conflict';
   state.message = 'This file changed on another device.';
   state.error = err;
@@ -324,7 +392,7 @@ async function enterConflict(localText, err) {
     remoteText = remote.text;
     remoteSha = remote.sha;
   } catch { /* leave null; the dump below is the part that matters */ }
-  state.conflict = { localText, remoteText, remoteSha, detail: err.detail || err.message };
+  state.conflict = { localText: serialize(state.doc), remoteText, remoteSha, detail: err.detail || err.message };
   writeCache();
   emit();
 }
@@ -394,14 +462,49 @@ export function installGuards() {
   window.addEventListener('beforeunload', (e) => {
     if (state.dirty) { e.preventDefault(); e.returnValue = ''; }
   });
-  window.addEventListener('online', () => {
-    if (state.status === 'offline') { state.status = state.dirty ? 'dirty' : 'clean'; state.message = ''; emit(); }
-  });
-  window.addEventListener('offline', () => {
-    state.status = 'offline';
-    state.message = 'Offline. Edits are kept on this device and will save when you reconnect.';
+  window.addEventListener('online', onOnline);
+  window.addEventListener('offline', onOffline);
+}
+
+/**
+ * Back online: do what the offline message promised. Unsaved edits are saved
+ * (a 409 there is the ordinary conflict path, not a special case). A clean
+ * copy that came from the cache because GitHub was unreachable is replaced by
+ * a fresh load, and so is a first load that never got anything at all.
+ *
+ * A conflict, a save already under way, or a missing token is left alone:
+ * reconnecting resolves none of them.
+ */
+export function onOnline() {
+  if (!settings.hasToken) return;
+  if (state.status === 'conflict' || saving || state.status === 'loading') return;
+  if (!state.doc) { load(); return; }
+  if (state.dirty) {
+    state.status = 'dirty';
+    state.message = '';
     emit();
-  });
+    save({ auto: true });
+    return;
+  }
+  if (state.loadedFrom === 'cache') { load(); return; }
+  if (state.status === 'offline') {
+    state.status = 'clean';
+    state.message = '';
+    emit();
+  }
+}
+
+/**
+ * Only a settled state becomes "offline". A conflict must survive this — when
+ * it did not, the reconnect turned it back into "dirty" and the next save went
+ * ahead as though nothing had been rejected. A save or load in flight reports
+ * its own failure, and an error says more than "offline" would.
+ */
+export function onOffline() {
+  if (!['clean', 'dirty', 'saved'].includes(state.status)) return;
+  state.status = 'offline';
+  state.message = 'Offline. Edits are kept on this device and will save when you reconnect.';
+  emit();
 }
 
 export { GitHubError };

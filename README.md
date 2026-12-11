@@ -18,6 +18,9 @@ and integrations are later phases; the schema already carries their fields.
 
 Change a file, commit, done. There is nothing to install and nothing to run.
 
+The sync logic has tests that need only Node (22 or later), no packages:
+`node --test tests/`. They are not part of the page and load nothing at runtime.
+
 ## Token
 
 Create a fine-grained personal access token scoped to the data repository only,
