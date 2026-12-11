@@ -1,7 +1,7 @@
 // Courses view: records with dated sessions, and syllabus import (see courses.js).
 
 import { h, mount } from '../dom.js';
-import { state, mutate, savePrefs } from '../store.js';
+import { state, mutate, savePrefs, onDocReplaced } from '../store.js';
 import { authorLine, STATUS_LABEL, byIdIndex, nextSubItemId, TYPES } from '../model.js';
 import { rowPicker } from './row-picker.js';
 import { lookupPanel, lookupEnabled } from './lookup-ui.js';
@@ -19,6 +19,11 @@ let parsed = null;
 // whatever was typed into it.
 let openLookups = new Set();
 let panels = new Map();
+
+// A checked syllabus refers to texts by id and was matched against the texts
+// then in memory; after a replacement it must be checked again. Setting
+// `parsed` to null also stops any lookups still running for it.
+onDocReplaced(() => { parsed = null; openLookups = new Set(); panels = new Map(); });
 
 function dismissed() {
   return state.prefs.dismissedCourseKeys || [];

@@ -55,6 +55,11 @@ export function rowPicker({ texts, value, banned, onChange, placeholder }) {
   };
 
   const pick = (id) => {
+    // The blur handler restores `value` when the box is left holding text that
+    // matched nothing, so it has to know about a pick — or it puts the
+    // original back over the choice just made, and the box goes blank in the
+    // bulk "Nest under…" dialog while the choice silently stands.
+    value = id || null;
     const row = id && byId.get(id);
     input.value = row ? row.title : '';
     paintChosen(id);

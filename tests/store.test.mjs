@@ -73,8 +73,9 @@ async function freshStore(t) {
   ls.set('rt.token', 'test-token');
   gh.reset(seed());
   const S = await import(`../js/store.js?copy=${++copy}`);
-  // Autosave and retry timers would otherwise keep the test runner alive.
-  t.after(() => S.cancelAutosave());
+  // Autosave, retry and cache timers would otherwise outlive the test: keep
+  // the runner alive, or write a stale cache into the next test's storage.
+  t.after(() => { S.cancelAutosave(); S.flushCache(); });
   await S.load();
   return S;
 }
@@ -139,8 +140,9 @@ async function reloadWithUnsavedEdits(t) {
   const S = await freshStore(t);
   retitle(S, 'unsaved local work');
   S.cancelAutosave();
+  S.flushCache(); // what pagehide does on a real reload
   const S2 = await import(`../js/store.js?copy=${++copy}`);
-  t.after(() => S2.cancelAutosave());
+  t.after(() => { S2.cancelAutosave(); S2.flushCache(); });
   await S2.load();
   return S2;
 }
@@ -154,7 +156,7 @@ test('the cache keeps unsaved edits until the restore offer is answered', async 
 
   // Reload again without answering: the offer must come back.
   const S2 = await import(`../js/store.js?copy=${++copy}`);
-  t.after(() => S2.cancelAutosave());
+  t.after(() => { S2.cancelAutosave(); S2.flushCache(); });
   await S2.load();
   assert.ok(S2.state.pendingRestore, 'offer survives a second reload');
   assert.equal(S2.state.pendingRestore.doc.texts[0].title, 'unsaved local work');
@@ -309,4 +311,62 @@ test('forgetting only the token keeps the cached copy, read-only', async (t) => 
   assert.equal(cache().doc.texts[0].title, 'A');
   assert.equal(title(S), 'A');
   assert.equal(S.state.status, 'notoken');
+});
+
+// ── batched cache writes ────────────────────────────────────────────
+
+test('a burst of edits is written to the cache once, shortly after', async (t) => {
+  const S = await freshStore(t);
+  let writes = 0;
+  const real = localStorage.setItem;
+  localStorage.setItem = (k, v) => { if (k === 'rt.cache') writes++; real(k, v); };
+  t.after(() => { localStorage.setItem = real; });
+  for (let i = 0; i < 10; i++) retitle(S, `edit ${i}`);
+  S.cancelAutosave();
+  assert.equal(writes, 0, 'nothing written synchronously');
+  await sleep(450);
+  assert.equal(writes, 1);
+  assert.equal(cache().doc.texts[0].title, 'edit 9');
+  assert.equal(cache().dirty, true);
+});
+
+test('a load right after an edit does not lose the batched edit', async (t) => {
+  const S = await freshStore(t);
+  retitle(S, 'just typed');
+  S.cancelAutosave();
+  gh.down = true;                  // offline: load falls back to the cache
+  await S.load();
+  assert.equal(title(S), 'just typed');
+  assert.equal(S.state.dirty, true);
+});
+
+// ── view state across a replaced document ───────────────────────────
+
+test('onDocReplaced fires for loads, imports and conflict resolution, not for edits', async (t) => {
+  const S = await freshStore(t);
+  let n = 0;
+  S.onDocReplaced(() => { n++; });
+  retitle(S, 'an edit');
+  assert.equal(n, 0);
+  S.importDoc({ version: 1, texts: [] });
+  assert.equal(n, 1);
+  await S.load({ force: true });
+  assert.equal(n, 2);
+  gh.externalEdit(d => { d.texts[0].title = 'elsewhere'; });
+  retitle(S, 'mine');
+  await S.save();
+  S.resolveConflictTakeRemote();
+  assert.equal(n, 3);
+});
+
+// ── preferences ─────────────────────────────────────────────────────
+
+test('saved filters are merged over the defaults, not instead of them', async (t) => {
+  ls.clear();
+  ls.set('rt.prefs', JSON.stringify({ sort: 'title', filters: { q: 'kant' } }));
+  const S = await import(`../js/store.js?copy=${++copy}`);
+  assert.equal(S.state.prefs.sort, 'title');
+  assert.equal(S.state.prefs.filters.q, 'kant');
+  assert.equal(S.state.prefs.filters.familiarity, '', 'a default filter key is still present');
+  assert.equal(S.state.prefs.filters.type, '');
 });

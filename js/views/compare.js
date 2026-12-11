@@ -12,7 +12,7 @@
 // against. They appear only in the results, behind their own disclosure.
 
 import { h, mount } from '../dom.js';
-import { state, mutate } from '../store.js';
+import { state, mutate, onDocReplaced } from '../store.js';
 import { authorLine, poolEligible, inPool, byIdIndex } from '../model.js';
 import {
   DIMENSION, fitBT, nextPair, pairKey, percentiles, suggestedTotal, newComparison,
@@ -38,6 +38,13 @@ let made = [];                // [{ id, pair }] written this session, newest las
 let sessionStart = 0;
 let recent = [];
 let resultsOpen = false;
+
+// The undo list names comparisons by id, and ids are numbered per document
+// (c1, c2, …), so against a different copy an undo could remove someone
+// else's answer. A new document starts a new session.
+onDocReplaced(() => {
+  round = 0; current = null; made = []; sessionStart = 0; recent = [];
+});
 
 function comparisons() {
   return (state.doc.comparisons || []).filter(c => c.dimension === DIMENSION);

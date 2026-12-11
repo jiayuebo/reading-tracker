@@ -52,20 +52,32 @@ export function classifyQuery(raw) {
   return { kind: 'title', value: s };
 }
 
-function withTimeout(promise, ms = TIMEOUT_MS) {
-  return Promise.race([
-    promise,
-    new Promise((_, reject) => setTimeout(() => reject(new Error('The lookup service did not respond.')), ms)),
-  ]);
-}
-
+/**
+ * GET and parse JSON, giving up after TIMEOUT_MS.
+ *
+ * The timeout aborts the request rather than racing it: a race only stopped
+ * waiting, and the abandoned fetch ran on in the background — still holding a
+ * connection, and still counting against Crossref's rate limit, which is the
+ * very thing a slow answer usually means. The signal covers reading the body
+ * too, so a reply that stalls halfway is abandoned as well.
+ */
 async function getJSON(url) {
-  const res = await withTimeout(fetch(url, { headers: { Accept: 'application/json' } }));
-  if (!res.ok) {
-    if (res.status === 404) throw new Error('Not found.');
-    throw new Error(`Lookup failed (HTTP ${res.status}).`);
+  try {
+    const res = await fetch(url, {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      if (res.status === 404) throw new Error('Not found.');
+      throw new Error(`Lookup failed (HTTP ${res.status}).`);
+    }
+    return await res.json();
+  } catch (e) {
+    if (e && (e.name === 'TimeoutError' || e.name === 'AbortError')) {
+      throw new Error('The lookup service did not respond.');
+    }
+    throw e;
   }
-  return res.json();
 }
 
 // ── title case (Chicago) ────────────────────────────────────────────

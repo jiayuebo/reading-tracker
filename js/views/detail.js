@@ -27,7 +27,18 @@ export function renderDetail(root, ctx, id) {
   const children = childIndex(texts);
   const byId = byIdIndex(texts);
   const kids = children.get(t.id) || [];
-  const set = (patch) => { mutate(d => { Object.assign(d.texts.find(x => x.id === t.id), patch); }); ctx.rerender(); };
+  // `undefined` in a patch removes the key, for the sparse flags: the file
+  // records a flag that is off by leaving it out, as the queue's toggles do.
+  const set = (patch) => {
+    mutate(d => {
+      const row = d.texts.find(x => x.id === t.id);
+      for (const [k, v] of Object.entries(patch)) {
+        if (v === undefined) delete row[k];
+        else row[k] = v;
+      }
+    });
+    ctx.rerender();
+  };
   const setIn = (block, key, value) => {
     mutate(d => {
       const row = d.texts.find(x => x.id === t.id);
@@ -443,7 +454,7 @@ function gridField(label, control, span) {
 
 function checkbox(t, key, label, set) {
   return h('label.check',
-    h('input', { type: 'checkbox', checked: !!t[key], onchange: e => set({ [key]: e.target.checked }) }),
+    h('input', { type: 'checkbox', checked: !!t[key], onchange: e => set({ [key]: e.target.checked || undefined }) }),
     h('span', label));
 }
 

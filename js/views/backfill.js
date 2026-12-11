@@ -15,7 +15,7 @@
 // a keystroke to accept or skip. Fast, but never automatic.
 
 import { h, mount } from '../dom.js';
-import { state, mutate } from '../store.js';
+import { state, mutate, onDocReplaced } from '../store.js';
 import { childIndex, authorLine, todayISO, STATUS_LABEL, inPool } from '../model.js';
 import { lookup, applyCandidate, previewChanges, authorsAgree, describe, rankCandidates } from '../lookup.js';
 
@@ -35,6 +35,10 @@ let showChecked = false;
 const cache = new Map();      // id -> { state:'loading'|'done'|'error', candidates, error }
 const queries = new Map();    // id -> the query string, once the user has edited it
 let undoStack = [];
+
+// Undo restores row snapshots, and lookups were ranked against rows, both
+// taken from the document that was on screen. Neither applies to another one.
+onDocReplaced(() => { undoStack = []; cache.clear(); });
 
 /**
  * Anything still missing a field a lookup could fill.

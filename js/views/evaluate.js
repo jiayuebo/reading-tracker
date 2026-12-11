@@ -5,7 +5,7 @@
 // do the most damage, so the diff is not a courtesy.
 
 import { h, mount } from '../dom.js';
-import { state, mutate } from '../store.js';
+import { state, mutate, onDocReplaced } from '../store.js';
 import {
   buildExport, parseScores, scoreDiff, predictedBlock, promptOf, rubricVersion,
   DEFAULT_PROMPT, CORPUS_SCOPES, TARGET_SCOPES, restrictToRelative, extraAxes,
@@ -18,6 +18,11 @@ let parsed = null;          // { rows, errors, warnings } awaiting confirmation
 let pasteText = '';
 let editingPrompt = false;
 let ignoreExtraAxes = true;   // when a relative-only pass returns more than it was asked for
+
+// A parse holds the rows it was validated against, and Apply merges onto their
+// `predicted` blocks. Against a replaced document those are the old copy's, so
+// the parse is dropped; the pasted text stays, and Check re-validates it.
+onDocReplaced(() => { parsed = null; });
 
 export function renderEvaluate(root, ctx) {
   const doc = state.doc;

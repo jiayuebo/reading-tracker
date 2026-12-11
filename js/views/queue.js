@@ -467,6 +467,16 @@ function selectionBar(ordered, picked, byId, children, texts, doc, ctx) {
 
 // ── filtering ───────────────────────────────────────────────────────
 
+/**
+ * Is any narrowing filter on? Familiarity counts only when it holds a value:
+ * a missing or null key is "any", exactly as matches() treats it, so it must
+ * not keep a "Clear filters" button on screen with nothing to clear.
+ */
+function narrowing(f) {
+  return !!(f.q || f.type || f.project || f.subject
+    || (f.familiarity !== '' && f.familiarity != null));
+}
+
 function matches(t, f, byId) {
   // A restriction, not part of the status union: it narrows whatever statuses
   // are showing rather than adding to them.
@@ -1062,7 +1072,7 @@ function controls(prefs, statuses, doc, ctx) {
         onchange: e => savePrefs({ group: e.target.checked }),
       }),
       h('span', 'Nest under parents')),
-    (f.q || f.type || f.project || f.subject || f.familiarity !== '')
+    narrowing(f)
       ? h('button.link', {
         onclick: () => setF({ q: '', type: '', project: '', subject: '', familiarity: '', rereadOnly: false }),
       }, 'Clear filters')
@@ -1121,7 +1131,7 @@ function emptyState(f, statuses, total, ctx) {
         onclick: () => savePrefs({ filters: { ...f, statuses: DEFAULT_STATUSES } }),
       }, 'Show queued and reading'));
   }
-  const filtering = f.q || f.type || f.project || f.subject || f.familiarity !== '';
+  const filtering = narrowing(f);
   if (filtering && total) {
     return h('div.empty',
       h('p', `Nothing matches. ${total} ${statuses.join(' / ')} texts are hidden by the current filters.`),

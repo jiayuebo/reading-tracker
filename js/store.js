@@ -59,12 +59,49 @@ export const state = {
   conflict: null,       // { remoteText, remoteSha, localText, detail }
   pendingRestore: null, // { cachedAt, sha, remoteChanged, doc }
   error: null,
-  prefs: { ...DEFAULT_PREFS, ...lsJSON(LS.prefs, {}) },
+  prefs: loadPrefs(),
 };
+
+/**
+ * Saved preferences over the defaults, one level deeper for `filters`. A flat
+ * spread let a saved `filters` object replace the default one wholesale, so a
+ * filter added to the defaults later never reached a device that had saved
+ * any filter before — its key was simply absent.
+ */
+function loadPrefs() {
+  const saved = lsJSON(LS.prefs, {}) || {};
+  return {
+    ...DEFAULT_PREFS,
+    ...saved,
+    filters: { ...DEFAULT_PREFS.filters, ...(saved.filters || {}) },
+  };
+}
 
 const listeners = new Set();
 export function subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 function emit() { for (const fn of [...listeners]) fn(state); }
+
+const replacedListeners = new Set();
+
+/**
+ * Run `fn` whenever the document is swapped for a different one — a load, an
+ * import, a restore, taking GitHub's side of a conflict, a repo switch.
+ *
+ * For views that keep state of their own about the document: Compare's undo
+ * list, a pasted evaluation awaiting Apply, Backfill's undo stack. That state
+ * describes the document it was built against. Kept across a replacement, an
+ * undo could delete a different comparison that happens to share an id (they
+ * are numbered c1, c2, … on every device), or a stale parse could merge scores
+ * onto rows read from the previous copy.
+ */
+export function onDocReplaced(fn) { replacedListeners.add(fn); return () => replacedListeners.delete(fn); }
+
+function setDoc(doc) {
+  state.doc = doc;
+  for (const fn of [...replacedListeners]) {
+    try { fn(); } catch (e) { console.error('[tracker] reset after document replaced', e); }
+  }
+}
 
 // ── settings ────────────────────────────────────────────────────────
 
@@ -106,7 +143,12 @@ export function serialize(doc = state.doc) {
 
 // ── local cache ─────────────────────────────────────────────────────
 
+let cacheTimer = null;
+const CACHE_DEBOUNCE_MS = 400;
+
 function writeCache() {
+  clearTimeout(cacheTimer);
+  cacheTimer = null;
   if (!state.doc) return;
   // While the restore offer is open, the cache holds the only copy of this
   // device's unsaved edits — the document in memory is GitHub's. Writing it now
@@ -130,8 +172,34 @@ function writeCache() {
   }
 }
 
+/**
+ * The local mirror after an edit, batched.
+ *
+ * Every edit used to serialize the whole document — several hundred KB — and
+ * write it to localStorage synchronously, on the main thread, before the view
+ * could redraw. A burst of edits (a run of good/bad marks down the read list,
+ * a bulk action, a paste-back) now costs one write at the end of it.
+ *
+ * What the batching risks is the last fraction of a second of edits if the
+ * browser dies outright. A reload, a closed tab, or switching away all flush
+ * first (installGuards), and every sync transition still writes at once.
+ */
+function scheduleCacheWrite() {
+  if (cacheTimer) return;
+  cacheTimer = setTimeout(writeCache, CACHE_DEBOUNCE_MS);
+}
+
+/** Write any batched edit to the local mirror now. */
+export function flushCache() {
+  if (cacheTimer) writeCache();
+}
+
 function readCache() { return lsJSON(LS.cache, null); }
-export function clearCache() { lsSet(LS.cache, null); }
+export function clearCache() {
+  clearTimeout(cacheTimer);
+  cacheTimer = null;
+  lsSet(LS.cache, null);
+}
 
 // ── mutation ────────────────────────────────────────────────────────
 
@@ -168,7 +236,7 @@ export function mutate(fn) {
     state.status = 'dirty';
     state.message = '';
   }
-  writeCache();
+  scheduleCacheWrite();
   scheduleAutosave();
   emit();
 }
@@ -191,11 +259,14 @@ export function cancelAutosave() { clearTimeout(autosaveTimer); }
 // ── load ────────────────────────────────────────────────────────────
 
 export async function load({ force = false } = {}) {
+  // An edit still waiting in the batch would otherwise be missing from the
+  // cache read below, and lost when that copy replaces the one in memory.
+  flushCache();
   const cache = readCache();
 
   if (!settings.hasToken) {
     if (cache && cache.doc) {
-      state.doc = cache.doc;
+      setDoc(cache.doc);
       state.rev++;
       state.sha = cache.sha;
       state.dirty = !!cache.dirty;
@@ -220,7 +291,7 @@ export async function load({ force = false } = {}) {
   } catch (e) {
     // Offline or unreachable: fall back to the mirror rather than showing nothing.
     if (cache && cache.doc && !force) {
-      state.doc = cache.doc;
+      setDoc(cache.doc);
       state.rev++;
       state.sha = cache.sha;
       state.dirty = !!cache.dirty;
@@ -264,7 +335,7 @@ export async function load({ force = false } = {}) {
     };
   }
 
-  state.doc = remoteDoc;
+  setDoc(remoteDoc);
 
   state.rev++;
   state.sha = remote.sha;
@@ -282,7 +353,7 @@ export function resolveRestore(keepLocal) {
   const p = state.pendingRestore;
   state.pendingRestore = null;
   if (p && keepLocal) {
-    state.doc = p.doc;
+    setDoc(p.doc);
     state.rev++;
     state.dirty = true;
     state.status = 'dirty';
@@ -409,7 +480,7 @@ export function resolveConflictTakeRemote() {
   const c = state.conflict;
   if (!c || !c.remoteText) return false;
   try {
-    state.doc = JSON.parse(c.remoteText);
+    setDoc(JSON.parse(c.remoteText));
     state.rev++;
   } catch { return false; }
   state.sha = c.remoteSha;
@@ -441,7 +512,7 @@ export function resolveConflictForceLocal() {
 export function importDoc(obj, { from = 'import' } = {}) {
   const errs = validateDoc(obj);
   if (errs.length) return errs;
-  state.doc = obj;
+  setDoc(obj);
   state.rev++;
   state.dirty = true;
   state.status = 'dirty';
@@ -454,7 +525,7 @@ export function importDoc(obj, { from = 'import' } = {}) {
 }
 
 export function startEmpty() {
-  state.doc = emptyDoc();
+  setDoc(emptyDoc());
   state.rev++;
   state.sha = null;
   state.dirty = false;
@@ -469,7 +540,7 @@ export function startEmpty() {
 function unload() {
   cancelAutosave();
   saveQueued = false;
-  state.doc = null;
+  setDoc(null);
   state.rev++;
   state.sha = null;
   state.dirty = false;
@@ -530,8 +601,17 @@ export function forgetToken({ clearData = false } = {}) {
 
 export function installGuards() {
   window.addEventListener('beforeunload', (e) => {
+    flushCache();
     if (state.dirty) { e.preventDefault(); e.returnValue = ''; }
   });
+  // pagehide is the one a mobile browser reliably fires; visibilitychange
+  // catches a tab sent to the background that may be discarded later.
+  window.addEventListener('pagehide', flushCache);
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') flushCache();
+    });
+  }
   window.addEventListener('online', onOnline);
   window.addEventListener('offline', onOffline);
 }
