@@ -213,6 +213,16 @@ let autosaveTimer = null;
 let edits = 0;
 
 /**
+ * Changes only when the document's content does: an edit, or a different
+ * document object. `state.rev` also moves for prefs, which re-filter views
+ * but leave the file as it was, so it cannot key anything derived from the
+ * file alone (its serialized size, say).
+ */
+export function docVersion() {
+  return `${edits}`;
+}
+
+/**
  * True while a PUT is outstanding. Kept apart from `state.status` because an
  * edit during the save must not be able to clear it: when it could, a second
  * save started alongside the first with the same base sha, and GitHub answered

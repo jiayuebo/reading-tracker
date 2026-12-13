@@ -2,7 +2,7 @@
 
 import { h, mount } from '../dom.js';
 import {
-  state, settings, savePrefs, load, save, serialize, clearCache, importDoc, startEmpty,
+  state, settings, savePrefs, load, save, serialize, clearCache, importDoc, startEmpty, docVersion,
   switchRepo, forgetToken,
 } from '../store.js';
 import { checkRepo, getFile } from '../github.js';
@@ -142,7 +142,7 @@ export function renderSettings(root, ctx) {
         h('dt', 'Base sha'), h('dd', h('code', state.sha ? state.sha.slice(0, 12) : '—')),
         h('dt', 'Texts'), h('dd', String((state.doc && state.doc.texts || []).length)),
         h('dt', 'Document updated'), h('dd', (state.doc && state.doc.updated) || '—'),
-        h('dt', 'Serialized size'), h('dd', state.doc ? fmtBytes(new TextEncoder().encode(serialize()).length) : '—'),
+        h('dt', 'Serialized size'), h('dd', state.doc ? fmtBytes(serializedBytes()) : '—'),
       ),
       h('div.actions',
         h('button', {
@@ -241,6 +241,17 @@ function clamp(v, lo, hi, fallback) {
   const n = Number(v);
   if (!Number.isFinite(n)) return fallback;
   return Math.min(hi, Math.max(lo, n));
+}
+
+// Serializing the whole file to show its size cost ~13 ms at 731 KB on every
+// visit and every toggle here. It only changes when the file does.
+let sizeMemo = { doc: null, version: '', bytes: 0 };
+function serializedBytes() {
+  const v = docVersion();
+  if (sizeMemo.doc !== state.doc || sizeMemo.version !== v) {
+    sizeMemo = { doc: state.doc, version: v, bytes: new TextEncoder().encode(serialize()).length };
+  }
+  return sizeMemo.bytes;
 }
 
 function fmtBytes(n) {

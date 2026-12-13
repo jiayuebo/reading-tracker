@@ -30,8 +30,10 @@ personal. A visitor without a token sees a prompt and none of the data.
 
 Change a file, commit, done. There is nothing to install and nothing to run.
 
-The sync and data logic have tests that need only Node (22 or later), no packages:
-`node --test tests/`. They are not part of the page and load nothing at runtime.
+The logic that writes to the file has tests that need only Node (22 or later), no
+packages: `node --test tests/`. They cover sync, deletes, the GitHub transport and
+encoding, score paste-back, syllabus import, the comparison ranking, and lookups
+(against a faked network). They are not part of the page and load nothing at runtime.
 
 ## Token
 

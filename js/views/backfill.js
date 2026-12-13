@@ -38,7 +38,12 @@ let undoStack = [];
 
 // Undo restores row snapshots, and lookups were ranked against rows, both
 // taken from the document that was on screen. Neither applies to another one.
-onDocReplaced(() => { undoStack = []; cache.clear(); });
+// A lookup still in flight belongs to the old document too: its candidates
+// were ranked against the old row, and landing them in the emptied cache would
+// offer them against whatever row has that id now. Each lookup carries the
+// generation it started in and is dropped if that has moved on.
+let generation = 0;
+onDocReplaced(() => { undoStack = []; cache.clear(); generation += 1; });
 
 /**
  * Anything still missing a field a lookup could fill.
@@ -80,14 +85,25 @@ function surnameOf(t) {
 
 function runLookup(t, ctx, { force = false } = {}) {
   if (!force && cache.has(t.id)) return;
-  cache.set(t.id, { state: 'loading' });
+  const entry = { state: 'loading' };
+  cache.set(t.id, entry);
+  const gen = generation;
+  // Also stale: a newer search for the same row (Search pressed again) or an
+  // accept/undo that cleared this one. Only the entry this call put there
+  // may be replaced.
+  const current = () => gen === generation && cache.get(t.id) === entry;
   const q = queries.has(t.id) ? queries.get(t.id) : defaultQuery(t);
   lookup(q, { author: surnameOf(t) })
     .then(candidates => {
+      if (!current()) return;
       cache.set(t.id, { state: 'done', candidates: rankCandidates(candidates, t) });
       ctx.rerender();
     })
-    .catch(err => { cache.set(t.id, { state: 'error', error: err.message }); ctx.rerender(); });
+    .catch(err => {
+      if (!current()) return;
+      cache.set(t.id, { state: 'error', error: err.message });
+      ctx.rerender();
+    });
 }
 
 function markChecked(id) {

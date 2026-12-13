@@ -143,9 +143,22 @@ function promptCard(doc, version, ctx) {
       }, 'Reset to the default text')));
 }
 
+// The export carries the whole corpus in context, and every rebuild of this
+// view (checking a paste, ticking a box, opening the prompt editor) rebuilt it
+// and re-measured it. It depends only on the document and the two scopes.
+let exportMemo = { doc: null, rev: -1, scopes: '', text: '', bytes: 0 };
+
+function exportOf(doc) {
+  const scopes = `${corpusScope}/${targetScope}`;
+  if (exportMemo.doc !== doc || exportMemo.rev !== state.rev || exportMemo.scopes !== scopes) {
+    const text = buildExport(doc, { corpusScope, targetScope });
+    exportMemo = { doc, rev: state.rev, scopes, text, bytes: new TextEncoder().encode(text).length };
+  }
+  return exportMemo;
+}
+
 function exportCard(doc, corpusN, targetN, ctx) {
-  const text = buildExport(doc, { corpusScope, targetScope });
-  const bytes = new TextEncoder().encode(text).length;
+  const { text, bytes } = exportOf(doc);
   return h('section.card',
     h('h2', 'Export'),
     h('div.controls',

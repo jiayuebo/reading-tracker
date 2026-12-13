@@ -27,6 +27,25 @@ const FILTERS = {
 let filter = 'all';
 let query = '';
 
+// Typing in the search box filters a list the document has not changed under,
+// so neither the ranking nor the comparisons behind it need recomputing. The
+// fit is kept until the document moves; the search waits for a pause, as the
+// queue's does, because each keystroke still rebuilds the list.
+let fitMemo = { doc: null, rev: -1, key: '', fit: null, answered: [] };
+let searchTimer = null;
+const SEARCH_DEBOUNCE_MS = 160;
+
+function rankingOf(chosen) {
+  const key = chosen.map(t => t.id).join('\n');
+  if (fitMemo.doc !== state.doc || fitMemo.rev !== state.rev || fitMemo.key !== key) {
+    const poolIds = new Set(chosen.map(t => t.id));
+    const answered = (state.doc.comparisons || []).filter(c =>
+      c.dimension === DIMENSION && poolIds.has(c.winner_id) && poolIds.has(c.loser_id));
+    fitMemo = { doc: state.doc, rev: state.rev, key, fit: fitBT(chosen.map(t => t.id), answered), answered };
+  }
+  return fitMemo;
+}
+
 function setPool(ids, value) {
   const want = new Set(ids);
   mutate(d => {
@@ -53,10 +72,7 @@ export function renderPool(root, ctx) {
     });
 
   const missingYear = chosen.filter(t => t.year == null);
-  const poolIds = new Set(chosen.map(t => t.id));
-  const answered = (state.doc.comparisons || []).filter(c =>
-    c.dimension === DIMENSION && poolIds.has(c.winner_id) && poolIds.has(c.loser_id));
-  const fit = fitBT(chosen.map(t => t.id), answered);
+  const { fit, answered } = rankingOf(chosen);
   const positions = fit.used ? percentiles(fit) : null;
   const projectLinked = eligible.filter(t => (t.project_ids || []).length && !inPool(t));
   const dated = eligible.filter(t => t.date_finished && !inPool(t));
@@ -81,7 +97,19 @@ export function renderPool(root, ctx) {
       h('input.search', {
         type: 'search', id: 'q', placeholder: 'Search title or author…', value: query,
         'aria-label': 'Search',
-        oninput: e => { query = e.target.value; ctx.rerender(); },
+        oninput: e => {
+          const v = e.target.value;
+          clearTimeout(searchTimer);
+          searchTimer = setTimeout(() => { query = v; ctx.rerender(); }, SEARCH_DEBOUNCE_MS);
+        },
+        onkeydown: e => {
+          if (e.key !== 'Enter' && e.key !== 'Escape') return;
+          e.preventDefault();
+          clearTimeout(searchTimer);
+          query = e.key === 'Escape' ? '' : e.target.value;
+          e.target.value = query;
+          ctx.rerender();
+        },
       }),
       h('label.sel', h('span.sr-only', 'Filter'),
         h('select', { 'aria-label': 'Filter', onchange: e => { filter = e.target.value; ctx.rerender(); } },
