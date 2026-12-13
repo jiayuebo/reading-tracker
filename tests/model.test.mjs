@@ -1,10 +1,11 @@
 // removeTexts: a delete must take every reference to the deleted ids with it.
+// daysSinceISO: whole local calendar days, never off by the UTC offset.
 //
 //   node --test tests/
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { removeTexts } from '../js/model.js';
+import { removeTexts, daysSinceISO, todayISO } from '../js/model.js';
 
 function doc() {
   return {
@@ -83,4 +84,18 @@ test('a sparse document without the optional collections is fine', () => {
   const d = { texts: [{ id: 'a' }, { id: 'b', parent_id: 'a' }] };
   assert.deepEqual(removeTexts(d, ['a']), { removed: 1, promoted: 1 });
   assert.deepEqual(d, { texts: [{ id: 'b', parent_id: null }] });
+});
+
+test('daysSinceISO counts calendar days, not elapsed hours', () => {
+  assert.equal(daysSinceISO('2026-03-01', '2026-03-01'), 0);
+  assert.equal(daysSinceISO('2026-02-28', '2026-03-01'), 1);
+  // Across a daylight-saving change (8 March 2026 in North America).
+  assert.equal(daysSinceISO('2026-03-07', '2026-03-09'), 2);
+  assert.equal(daysSinceISO('2025-12-31', '2026-12-31'), 365);
+  // A future date is today, not negative; junk is Infinity.
+  assert.equal(daysSinceISO('2026-03-02', '2026-03-01'), 0);
+  assert.equal(daysSinceISO('', '2026-03-01'), Infinity);
+  assert.equal(daysSinceISO(undefined, '2026-03-01'), Infinity);
+  // Defaults to the local today, so today is always 0 whatever the time zone.
+  assert.equal(daysSinceISO(todayISO()), 0);
 });

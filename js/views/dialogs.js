@@ -395,16 +395,20 @@ export function chaptersDialog(book, ctx) {
 /** New queued text, with optional metadata lookup. */
 export function newTextDialog(ctx) {
   const title = h('input', { type: 'text', required: true, placeholder: 'Title', 'aria-label': 'Title' });
-  const author = h('input', { type: 'text', placeholder: 'Authors, comma separated', 'aria-label': 'Authors' });
+  // One author per line, as in Quick-log and the detail view: philosophers
+  // write themselves surname-first, and a comma split made "Burge, Tyler" two
+  // people. Article by default for the same reason Quick-log's is.
+  const author = h('textarea', { rows: 2, placeholder: 'Authors, one per line', 'aria-label': 'Authors' });
   const year = h('input', { type: 'number', min: 0, max: 3000, placeholder: 'Year', 'aria-label': 'Year' });
   const type = h('select', { 'aria-label': 'Type' }, TYPES.map(t => h('option', { value: t }, t)));
+  type.value = 'article';
 
   // Anything the lookup knows that the four visible fields cannot hold.
   let extra = {};
 
   const panel = lookupPanel((c) => {
     title.value = c.title || title.value;
-    if (c.authors && c.authors.length) author.value = c.authors.join(', ');
+    if (c.authors && c.authors.length) author.value = c.authors.join('\n');
     if (c.year) year.value = c.year;
     if (c.type) type.value = c.type;
     extra = {};
@@ -417,7 +421,7 @@ export function newTextDialog(ctx) {
   }, {
     // Whatever is already typed into the author box narrows the search, which is
     // what lets a book's Crossref record and its OpenLibrary page count merge.
-    authorHint: () => (author.value.split(',')[0] || '').trim(),
+    authorHint: () => (author.value.split('\n')[0] || '').trim(),
   });
 
   const submit = () => {
@@ -425,7 +429,7 @@ export function newTextDialog(ctx) {
     if (!v) { title.focus(); return; }
     const row = addText({
       title: v,
-      authors: author.value.split(',').map(x => x.trim()).filter(Boolean),
+      authors: author.value.split('\n').map(x => x.trim()).filter(Boolean),
       year: year.value ? Number(year.value) : null,
       type: type.value,
       status: 'queued',
@@ -535,6 +539,7 @@ export function helpDialog() {
     ['1 / 2 / 0', 'Queue: mark the focused read row good / bad / unmarked'],
     ['x', 'Queue: select the focused row for a bulk action'],
     ['1 – 5', 'Backfill: accept that match (Enter accepts the first; ← goes back)'],
+    ['1 – 9', 'Triage: use that neighbouring title as the parent'],
     ['1 / 2 / 3', 'Compare: left / can’t separate / right (also ← and →); s skip, u undo'], ['s / x / u', 'Backfill: skip / nothing to find / undo'],
     ['Cmd/Ctrl S', 'Save now'], ['?', 'This help'], ['Esc', 'Close'],
   ];

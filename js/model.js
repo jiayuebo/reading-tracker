@@ -35,6 +35,22 @@ export function todayISO() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+/**
+ * Whole calendar days from a YYYY-MM-DD date to today, both in local time.
+ * Parsing the date as UTC midnight and measuring against the local clock was
+ * a day out for part of every day west of Greenwich. Counting by date, not
+ * by elapsed milliseconds, also keeps a daylight-saving day from rounding
+ * wrong. Infinity for anything that is not a date.
+ */
+export function daysSinceISO(iso, today = todayISO()) {
+  const day = s => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || ''));
+    return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / 86400000 : NaN;
+  };
+  const n = day(today) - day(iso);
+  return Number.isNaN(n) ? Infinity : Math.max(0, n);
+}
+
 export function slugify(s) {
   return String(s).toLowerCase()
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '')

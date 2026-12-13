@@ -12,6 +12,26 @@ import { rowPicker } from './row-picker.js';
 
 // Drafts survive the re-render that each resolution triggers.
 const drafts = new Map();
+// Each card's candidate picker, for the number keys.
+const pickers = new WeakMap();
+
+/**
+ * 1–9 pick that neighbouring title, as the buttons' key hints promise. Every
+ * row is on screen at once, so the keys act on the card holding focus, or on
+ * the first card when focus is outside the list. Picking moves focus into the
+ * card's parent field, where typing takes over and the keys stand down.
+ */
+export function triageKeys(e) {
+  if (!/^[1-9]$/.test(e.key)) return false;
+  const a = document.activeElement;
+  const cardEl = (a && a.closest && a.closest('.triage-card')) || document.querySelector('.triage-card');
+  const entry = cardEl && pickers.get(cardEl);
+  const cand = entry && entry.cands[Number(e.key) - 1];
+  if (!cand) return false;
+  e.preventDefault();
+  entry.pick(cand);
+  return true;
+}
 
 export function renderTriage(root, ctx) {
   const doc = state.doc;
@@ -109,7 +129,7 @@ function card(t, { containers, ctx }) {
     ctx.rerender();
   };
 
-  return h('article.triage-card',
+  const el = h('article.triage-card',
     h('div.triage-head',
       titleInput,
       h('a.dim.small', { href: `#/text/${encodeURIComponent(t.id)}` }, 'Open full record'),
@@ -145,6 +165,8 @@ function card(t, { containers, ctx }) {
         : 'No completion date on this row.'),
     ),
   );
+  pickers.set(el, { cands, pick });
+  return el;
 }
 
 /** Candidate strings carry the author too; match generously in both directions. */

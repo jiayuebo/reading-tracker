@@ -7,7 +7,8 @@
 // opening twenty pages.
 //
 // So this is Backfill's shape applied to a different gap: one row at a time,
-// ordered by how fresh the memory is, with the box already focused.
+// ordered by how fresh the memory is, with the box focused on arrival and
+// again each time the next text comes up.
 //
 // Ordering is by finish date descending for a reason. A verdict written a week
 // after reading is worth more than one reconstructed a year later, and the
@@ -15,8 +16,8 @@
 // come last rather than first.
 
 import { h, mount } from '../dom.js';
-import { state, mutate } from '../store.js';
-import { authorLine, containerName, byIdIndex, sortKeyTitle, inPool, todayISO } from '../model.js';
+import { state, mutate, onDocReplaced } from '../store.js';
+import { authorLine, containerName, byIdIndex, sortKeyTitle, inPool, daysSinceISO } from '../model.js';
 
 const SCOPES = {
   recent: {
@@ -44,11 +45,18 @@ let cursor = 0;
 // shrink the corpus of things that still want a verdict.
 const skipped = new Set();
 
-function daysSince(iso) {
-  const then = Date.parse(`${iso}T00:00:00Z`);
-  if (Number.isNaN(then)) return Infinity;
-  return Math.max(0, Math.round((Date.now() - then) / 86400000));
-}
+// What has been typed but not saved, by text id. Marking Good or Bad writes to
+// the document and rebuilds the card, and the box used to be rebuilt from the
+// stored verdict: a paragraph typed before reaching for the mark was gone.
+// Drafts also survive Skip, so coming back to a text finds the words.
+let drafts = new Map();
+// The text whose box was last focused for the user, so a rebuild for any other
+// reason (a mark, a sync) does not yank focus back into the box.
+let focusedFor = null;
+
+onDocReplaced(() => { drafts = new Map(); focusedFor = null; });
+
+const daysSince = iso => daysSinceISO(iso);
 
 function hasVerdict(t) {
   return !!(t.verdict || '').trim();
@@ -88,7 +96,7 @@ function setAssessment(id, value, ctx) {
   ctx.rerender();
 }
 
-export function renderVerdicts(root, ctx) {
+export function renderVerdicts(root, ctx, { arrived = false } = {}) {
   const texts = (state.doc && state.doc.texts) || [];
   const byId = byIdIndex(texts);
   const finished = texts.filter(t => t.status === 'read' || t.status === 'abandoned');
@@ -131,6 +139,20 @@ export function renderVerdicts(root, ctx) {
     card(t, byId, list, ctx),
     upcoming(list, cursor),
   );
+
+  // On arrival, and when a save or skip brings up the next text — not when a
+  // mark or a sync rebuilds the card under a user who is elsewhere on it.
+  if (arrived || focusedFor !== t.id) {
+    const box = root.querySelector('.verdict-box');
+    const a = document.activeElement;
+    const busyElsewhere = !arrived && a && a !== document.body && root.contains(a)
+      && a.tagName === 'SELECT';
+    if (box && !busyElsewhere) {
+      box.focus();
+      box.setSelectionRange(box.value.length, box.value.length);
+    }
+    focusedFor = t.id;
+  }
 }
 
 function card(t, byId, list, ctx) {
@@ -139,12 +161,14 @@ function card(t, byId, list, ctx) {
     rows: 5,
     placeholder: 'What it turned out to be worth. Two or three sentences — what you took from it, '
       + 'what it settled, what it did not.',
-    value: t.verdict || '',
+    value: drafts.has(t.id) ? drafts.get(t.id) : (t.verdict || ''),
+    oninput: e => { drafts.set(t.id, e.target.value); },
   });
 
   const saveAndNext = () => {
     const v = box.value.trim();
     if (!v) { box.focus(); return; }
+    drafts.delete(t.id);
     // The row leaves the list once it has a verdict, so the next one takes this
     // index. Advancing as well would step over it.
     setVerdict(t.id, v, ctx);
@@ -205,10 +229,4 @@ function upcoming(list, i) {
     h('ul.child-list', next.map(t => h('li',
       h('span', t.title || '(untitled)'),
       h('span.dim', ` — ${[authorLine(t), t.date_finished || 'undated'].filter(Boolean).join(' · ')}`)))));
-}
-
-/** Focus the box on arrival, without stealing it back on every re-render. */
-export function focusVerdictBox() {
-  const box = document.querySelector('.verdict-box');
-  if (box && document.activeElement !== box) box.focus();
 }

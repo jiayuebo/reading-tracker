@@ -9,7 +9,7 @@
 
 import { h, mount } from '../dom.js';
 import { state } from '../store.js';
-import { authorLine, sortKeyTitle, STATUS_LABEL, childIndex, REREAD_KINDS } from '../model.js';
+import { authorLine, sortKeyTitle, STATUS_LABEL, childIndex, REREAD_KINDS, daysSinceISO } from '../model.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
   'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -61,7 +61,11 @@ function barChart({ months, stacks, keys, labelOf, summary, valueLabel }) {
   // A round number above the tallest bar, so the axis reads as a scale rather
   // than as whatever this month happened to be.
   const step = Math.pow(10, Math.floor(Math.log10(max)));
-  const top = Math.ceil(max / step) * step;
+  let top = Math.ceil(max / step) * step;
+  // The middle gridline is labelled too, and both charts count whole things:
+  // an odd top under ten put it at 1.5 (labelled "2") or 0.5 (labelled "1",
+  // the same as the line above it). One more step keeps it whole.
+  if (!Number.isInteger(top / 2)) top += step;
   const bw = Math.min(38, (plotW / months.length) * 0.66);
   const x = i => padL + (plotW / months.length) * (i + 0.5) - bw / 2;
   const y = v => padT + plotH - (v / top) * plotH;
@@ -334,9 +338,8 @@ function legend(keys = SOURCE_ORDER) {
 }
 
 function daysSince(iso) {
-  const then = Date.parse(`${iso}T00:00:00Z`);
-  if (Number.isNaN(then)) return null;
-  return Math.max(0, Math.round((Date.now() - then) / 86400000));
+  const n = daysSinceISO(iso);
+  return Number.isFinite(n) ? n : null;
 }
 
 function logRow(t, { showOpenFor = false, showAdded = false } = {}) {

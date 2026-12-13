@@ -7,7 +7,7 @@ import {
 } from './store.js';
 import { renderQueue, queueKeys } from './views/queue.js';
 import { renderLog } from './views/log.js';
-import { renderTriage } from './views/triage.js';
+import { renderTriage, triageKeys } from './views/triage.js';
 import { renderBackfill, backfillKeys } from './views/backfill.js';
 import { renderPool } from './views/pool.js';
 import { renderEvaluate } from './views/evaluate.js';
@@ -47,15 +47,60 @@ let scheduled = false;
 // evaluate view is on. Those call ctx.rerender() explicitly, and it has to
 // rebuild the view even though neither the document nor the route moved.
 let forceView = false;
+
+/**
+ * WHEN a rebuild runs matters as much as whether it does.
+ *
+ * Text fields commit on `change`, and `change` fires while focus is still
+ * leaving the field — before the click that moved it has landed, before Tab
+ * has reached the next field. A rebuild run straight away (it used to be a
+ * microtask) replaced the button or field being moved to underneath the
+ * gesture: the click never fired, Tab landed on <body>, and whatever was typed
+ * next went nowhere. Every first click after an edit was lost.
+ *
+ * So the rebuild waits. It runs as a task rather than a microtask, which is
+ * after focus has settled on its new target, and while a pointer is down it
+ * waits for the pointer to come up and the click to dispatch first. Then
+ * captureFocus() sees where the user actually went and puts them back there.
+ *
+ * Still not requestAnimationFrame: rAF can be withheld indefinitely in a
+ * background tab, which would leave a tab opened behind another stuck on the
+ * loading screen until it was focused. A timer in a background tab is only
+ * slowed, never withheld.
+ */
+let pointerDown = false;
+let pointerDownAt = 0;
+// A press longer than this is not a click in progress (a drag that never
+// reported its end, a pointer released outside the window); render anyway.
+const POINTER_GRACE_MS = 1500;
+
 function schedule(force) {
   if (force) forceView = true;
   if (scheduled) return;
   scheduled = true;
-  // A microtask, not requestAnimationFrame: rAF can be withheld indefinitely in
-  // a background tab, so opening the app in a tab you are not looking at would
-  // leave it stuck on the loading screen until you focused it.
-  queueMicrotask(() => { scheduled = false; render(); });
+  setTimeout(flush, 0);
 }
+
+function flush() {
+  if (!scheduled) return;
+  if (pointerDown && Date.now() - pointerDownAt < POINTER_GRACE_MS) {
+    // pointerup re-queues this; the timer is only a backstop for a lost one.
+    setTimeout(flush, POINTER_GRACE_MS);
+    return;
+  }
+  scheduled = false;
+  render();
+}
+
+document.addEventListener('pointerdown', () => { pointerDown = true; pointerDownAt = Date.now(); }, true);
+const pointerReleased = () => {
+  pointerDown = false;
+  // A task, so the click this release completes is dispatched before the
+  // rebuild replaces its target.
+  if (scheduled) setTimeout(flush, 0);
+};
+document.addEventListener('pointerup', pointerReleased, true);
+document.addEventListener('pointercancel', pointerReleased, true);
 
 let lastRev = -1;
 let lastRoute = '';
@@ -63,7 +108,8 @@ let lastDoc = null;
 
 function render() {
   const r = route();
-  const before = captureFocus();
+  const routeKey = `${r.name}/${r.arg || ''}`;
+  const before = captureFocus(routeKey);
   const scrollY = window.scrollY;
 
   renderNav(r);
@@ -75,7 +121,6 @@ function render() {
   // field on screen for that was throwing away whatever was half-typed in the
   // box the caret was sitting in. The chrome above always redraws; the view
   // below only when the document or the route actually moved.
-  const routeKey = `${r.name}/${r.arg || ''}`;
   const unchanged = !forceView
     && state.doc
     && state.doc === lastDoc
@@ -87,6 +132,7 @@ function render() {
     return;
   }
   forceView = false;
+  const arrived = routeKey !== lastRoute;
   lastDoc = state.doc;
   lastRev = state.rev;
   lastRoute = routeKey;
@@ -102,7 +148,7 @@ function render() {
       else if (r.name === 'evaluate') renderEvaluate(view, ctx);
       else if (r.name === 'subjects') renderSubjects(view, ctx);
       else if (r.name === 'subject' && r.arg) renderSubjectDetail(view, ctx, r.arg);
-      else if (r.name === 'verdicts') renderVerdicts(view, ctx);
+      else if (r.name === 'verdicts') renderVerdicts(view, ctx, { arrived });
       else if (r.name === 'compare') renderCompare(view, ctx);
       else if (r.name === 'projects') renderProjects(view, ctx);
       else if (r.name === 'project' && r.arg) renderProjectDetail(view, ctx, r.arg);
@@ -126,28 +172,77 @@ function render() {
 }
 
 /** Re-rendering a whole view on each edit would otherwise eject the caret. */
-function captureFocus() {
+function captureFocus(routeKey) {
   const a = document.activeElement;
-  if (!a || !a.id || a === document.body) return null;
-  const o = { id: a.id, tag: a.tagName };
+  if (!a || a === document.body || a === view) return null;
+  let o;
+  if (a.id) {
+    o = { id: a.id, tag: a.tagName };
+  } else if (view.contains(a) && routeKey === lastRoute) {
+    // A field or button without an id is found again by its position in the
+    // view. A rebuild on the route the view was built for renders the same
+    // structure, so the path lands on the same element; the tag and label are
+    // checked in case something above it came or went. On another route the
+    // path means nothing.
+    o = { path: pathOf(a), tag: a.tagName, sig: sigOf(a) };
+  } else {
+    return null;
+  }
   if (typeof a.selectionStart === 'number') { o.start = a.selectionStart; o.end = a.selectionEnd; }
   // Text fields commit on `change`, which fires at blur. So anything typed
   // since the field was focused exists only in the DOM, and a rebuild from the
-  // stored document silently reverts it. Carry it across.
-  if (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== 'checkbox' && a.type !== 'radio') {
+  // stored document silently reverts it. Carry it across — but only into a
+  // field found by id, on the route it was typed on: anywhere else the text
+  // would sit where its next change event commits it to the wrong record.
+  if (o.id && routeKey === lastRoute && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== 'checkbox' && a.type !== 'radio') {
     o.value = a.value;
   }
   return o;
 }
+
+/** What tells two otherwise identical elements apart: type, label, wording. */
+function sigOf(el) {
+  return [el.type || '', el.getAttribute('aria-label') || '', el.placeholder || '',
+    el.matches('input, textarea, select') ? '' : (el.textContent || '').trim().slice(0, 60)].join('|');
+}
+
+/** Child indices from the view down to `el`. */
+function pathOf(el) {
+  const path = [];
+  for (let n = el; n && n !== view; n = n.parentElement) {
+    path.unshift(Array.prototype.indexOf.call(n.parentElement.children, n));
+  }
+  return path;
+}
+
+function atPath(path) {
+  let n = view;
+  for (const i of path) {
+    n = n && n.children[i];
+    if (!n) return null;
+  }
+  return n;
+}
+
 function restoreFocus(o) {
   if (!o) return;
-  const el = document.getElementById(o.id);
-  if (!el) return;
-  const same = el === document.activeElement;
+  let el;
+  if (o.id) {
+    el = document.getElementById(o.id);
+  } else {
+    el = atPath(o.path);
+    if (el && sigOf(el) !== o.sig) return;
+  }
+  if (!el || el.tagName !== o.tag) return;
+  const now = document.activeElement;
+  // A view that moved focus itself while rendering (Verdicts, to the next
+  // box) knows better than where the old focus happened to be.
+  if (now && now !== el && now !== document.body && view.contains(now)) return;
+  const same = el === now;
   // Only for a field that was rebuilt underneath the caret, and only when the
   // rebuild actually changed what is in it — never overwrite a value the view
   // deliberately recomputed while the user was elsewhere.
-  if (o.value != null && el.tagName === o.tag && !same && el.value !== o.value) {
+  if (o.value != null && !same && el.value !== o.value) {
     el.value = o.value;
   }
   if (same) return;
@@ -305,6 +400,7 @@ function keys(e) {
   if (route().name === 'backfill' && backfillKeys(e, ctx)) return;
   if (route().name === 'queue' && queueKeys(e, ctx)) return;
   if (route().name === 'compare' && compareKeys(e, ctx)) return;
+  if (route().name === 'triage' && triageKeys(e)) return;
 
   switch (e.key) {
     case 'g': pendingG = true; setTimeout(() => { pendingG = false; }, 900); break;
@@ -313,8 +409,10 @@ function keys(e) {
       if (q) { e.preventDefault(); q.focus(); q.select(); }
       break;
     }
-    case 'n': e.preventDefault(); ctx.newText(); break;
-    case 'l': e.preventDefault(); ctx.quickLog(); break;
+    // Both write into the document, so with none loaded (the welcome screen,
+    // a load still in flight) there is nothing for their Add to write into.
+    case 'n': if (state.doc) { e.preventDefault(); ctx.newText(); } break;
+    case 'l': if (state.doc) { e.preventDefault(); ctx.quickLog(); } break;
     case '?': e.preventDefault(); helpDialog(); break;
     case 'j': case 'k': {
       const rows = [...document.querySelectorAll('.row-main')];
@@ -338,7 +436,7 @@ function keys(e) {
 window.__trackerBooted = true;
 
 subscribe(() => schedule());
-window.addEventListener('hashchange', schedule);
+window.addEventListener('hashchange', () => schedule(true));
 document.addEventListener('keydown', keys);
 installGuards();
 render();
