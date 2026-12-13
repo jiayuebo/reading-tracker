@@ -1,5 +1,5 @@
 // Text detail (spec §5.2). Every field editable, including the many the import
-// left null. Scores are hand-enterable in phase 1 and optional (spec §6).
+// left null. Scores can be typed in by hand, and are optional (spec §6).
 
 import { h, mount } from '../dom.js';
 import { state, mutate } from '../store.js';
@@ -178,7 +178,7 @@ export function renderDetail(root, ctx, id) {
           placeholder: 'Two or three sentences, written on finishing.',
           onchange: e => set({ verdict: e.target.value }),
         }),
-        h('p.hint', 'The highest-value field in the schema and the cheapest to fill (spec §3). Empty on all 229 imported rows.'),
+        h('p.hint', 'The highest-value field in the schema and the cheapest to fill (spec §3).'),
       ),
     ]),
 
@@ -302,7 +302,7 @@ function scoreSection(t, setIn, q) {
       scoreRow('Realized', r, (k, v) => setIn('realized', k, v), scored,
         scored ? null : 'Realized scores are for finished texts.'),
       scoreRow('Latent (fitted)', l, null, false,
-        'Left over from the retired Bradley-Terry fit. Nothing writes here now.'),
+        'Left over from the earlier Bradley-Terry fit of the whole queue. Nothing writes here now — Compare ranks read texts on the fly and stores no score.'),
     ),
     reasonLines(t.predicted || {}),
     scoreProvenance(t.predicted || {}),

@@ -71,7 +71,7 @@ export function renderSettings(root, ctx) {
               // borrowed one it is exactly what forgetting the token is for.
               const clearData = confirm('Also remove the copy of your reading data stored in this browser?\n\n'
                 + 'OK removes it — choose this on a shared or borrowed machine.\n'
-                + 'Cancel keeps it here, readable but not editable until a token is added again.');
+                + 'Cancel keeps it here. You can still read and edit it, but edits stay on this device until a token is added again.');
               forgetToken({ clearData });
               ctx.toast(clearData ? 'Token and local copy removed.' : 'Token forgotten. The local copy is still here.');
               ctx.rerender();
@@ -95,7 +95,10 @@ export function renderSettings(root, ctx) {
         + 'jstor.org itself is never contacted, because it sends no CORS header and its own APIs '
         + 'need an institutional agreement. Both services are reached by ', h('em', 'fetching data'),
         ', not by loading code. A script from another origin could read your token; a JSON reply cannot, and is rendered as text. '
-        + 'What it does cost is that those services see what you look up. No token and no identifying information is sent with the query.'),
+        + 'What it does cost is that those services see what you look up, and from where. No token is sent, '
+        + 'but like any website they see your IP address, and the browser tells them which page asked — ',
+        h('code', location.host || 'this site'),
+        ' — which, on GitHub Pages, names your GitHub account.'),
       h('div.actions',
         h('label.check',
           h('input', {
@@ -107,7 +110,7 @@ export function renderSettings(root, ctx) {
 
     h('section.card',
       h('h2', 'Priority weights'),
-      h('p.hint', 'These do nothing until something has a value and a cost. Nothing in the file does yet.'),
+      h('p.hint', 'These only affect texts that have both a value and a cost; the rest sort by date added.'),
       h('div.fields',
         h('div.field', h('label', { for: 'w' }, 'Absolute weight (w)'),
           h('input#w', { type: 'number', min: 0, max: 1, step: 0.05, value: state.prefs.w, onchange: e => savePrefs({ w: clamp(e.target.value, 0, 1, 0.7) }) }),
@@ -123,12 +126,13 @@ export function renderSettings(root, ctx) {
 
     h('section.card',
       h('h2', 'Export and import'),
-      h('p.hint', 'The schema, not this app, is the durable asset. Export produces exactly the bytes that go to GitHub.'),
+      h('p.hint', 'The schema, not this app, is the durable asset. Export produces the same JSON, in the same layout, that is saved to GitHub.'),
       h('div.actions',
         h('button.primary', { onclick: exportFile, disabled: !state.doc }, 'Export data.json'),
         importControl(ctx),
       ),
-      h('p.hint', 'Import replaces everything in memory and marks it unsaved. Nothing reaches GitHub until you press Save.'),
+      h('p.hint', 'Import replaces everything in memory and marks it unsaved. Nothing reaches GitHub until you press Save — '
+        + 'or until your next edit, which autosaves as usual and takes the import with it.'),
     ),
 
     h('section.card',
@@ -180,7 +184,8 @@ function changeRepo(patch, input, ctx) {
 
 function tokenStatus() {
   if (!settings.hasToken) {
-    return h('p.notice.warn', 'No token stored on this device. The app is read-only against whatever is cached locally.');
+    return h('p.notice.warn', 'No token stored on this device. You can still view and edit the copy cached here, '
+      + 'but nothing is saved to GitHub until a token is added. Export to keep a copy.');
   }
   const setAt = settings.tokenSetAt ? new Date(settings.tokenSetAt) : null;
   if (!setAt) return h('p.notice.quiet', 'Token stored on this device.');

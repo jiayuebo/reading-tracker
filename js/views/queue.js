@@ -2,8 +2,8 @@
 //
 // TWO CONSTRAINTS SHAPE THIS FILE.
 //
-// 1. Almost nothing is scored, and `pages` / `est_hours` / `familiarity` are
-//    null on nearly every row too. So the view cannot lean on any number: it
+// 1. Many rows are unscored, and `pages` / `est_hours` / `familiarity` are
+//    null on most rows too. So the view cannot lean on any number: it
 //    computes priority as null rather than NaN, hides any column no visible row
 //    has a value for, and falls back to date added, tie-broken on title so the
 //    order never jitters. Scored rows simply sort above unscored ones, which
@@ -242,8 +242,7 @@ function deletePicked(picked, byId, children, ctx) {
   mutate(d => { removeTexts(d, ids); });
   selected.clear();
   ctx.toast(`Deleted ${picked.length} row${picked.length === 1 ? '' : 's'}`
-    + (orphans.length ? `; moved ${orphans.length} to the top level.` : '.')
-    + ' Save when ready.');
+    + (orphans.length ? `; moved ${orphans.length} to the top level.` : '.'));
 }
 
 /**

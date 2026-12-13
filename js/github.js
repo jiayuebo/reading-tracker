@@ -64,7 +64,7 @@ function classify(res, msg, body) {
     return new GitHubError('conflict', 'The file changed on GitHub since this device last loaded it.', { status: s, detail: msg });
   }
   if (s === 413 || /too large/i.test(msg)) {
-    return new GitHubError('toolarge', 'File is too large for the Contents API (1 MB limit).', { status: s, detail: msg });
+    return new GitHubError('toolarge', 'GitHub refused the file as too large.', { status: s, detail: msg });
   }
   if (s >= 500) {
     return new GitHubError('server', `GitHub is having trouble (${s}). Try again in a moment.`, { status: s, detail: msg });

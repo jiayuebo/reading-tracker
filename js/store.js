@@ -135,7 +135,7 @@ export function savePrefs(patch) {
 /**
  * Two-space indent with non-ASCII left unescaped. Verified byte-identical to
  * the file already in the repo, so the first save this app makes produces a
- * diff of the actual edit rather than a reformat of all 229 rows.
+ * diff of the actual edit rather than a reformat of every row.
  */
 export function serialize(doc = state.doc) {
   return JSON.stringify(doc, null, 2);
@@ -518,7 +518,7 @@ export function importDoc(obj, { from = 'import' } = {}) {
   state.status = 'dirty';
   state.loadedFrom = from;
   state.pendingRestore = null;
-  state.message = 'Imported. Nothing has been sent to GitHub yet — press Save when you are ready.';
+  state.message = 'Imported. Nothing has been sent to GitHub yet — press Save when you are ready. Your next edit will autosave it.';
   writeCache();
   emit();
   return [];
@@ -593,7 +593,8 @@ export function forgetToken({ clearData = false } = {}) {
     return;
   }
   // Re-enter through load() so the status says "no token" rather than still
-  // claiming to be synced, and the cached copy stays on screen read-only.
+  // claiming to be synced. The cached copy stays on screen, still editable;
+  // edits are kept on this device until a token is added again.
   load();
 }
 

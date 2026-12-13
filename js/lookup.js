@@ -9,8 +9,10 @@
 // textContent, so a hostile reply is inert.
 //
 // What it does cost, stated plainly rather than buried:
-//   - Crossref and OpenLibrary learn what you are looking up. No token, no
-//     identity, and no mailto is sent, so the query is not tied to you.
+//   - Crossref and OpenLibrary learn what you are looking up. No token and no
+//     mailto is sent, but they see the IP address, and every cross-origin
+//     fetch carries an Origin header — on GitHub Pages, jiayuebo.github.io,
+//     which names the account. So a query is not anonymous; Settings says so.
 //   - Two more origins the page can reach. Both are disclosed in Settings and
 //     the whole feature can be switched off there.
 //

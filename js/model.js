@@ -1,10 +1,10 @@
 // Schema helpers (spec §3).
 //
-// Rule for the whole file: the real data.json is SPARSE. `reread_log` is absent
-// from all 229 rows, `reread_wanted` from all but 4, and `import` blocks carry a
-// varying subset of their documented keys. Nothing here may assume a key exists.
-// Nothing here rewrites rows to add missing keys either — that would turn the
-// first save into a 229-row diff. Read defensively, write full shapes only for
+// Rule for the whole file: the real data.json is SPARSE. At the original
+// import `reread_log` was absent from all 229 rows and `reread_wanted` from all
+// but 4, and `import` blocks carry a varying subset of their documented keys.
+// Nothing here may assume a key exists. Nothing here rewrites rows to add
+// missing keys either — that would turn a save into a whole-file diff. Read defensively, write full shapes only for
 // rows this app creates.
 
 // `collection` is gone. It only ever held author blocks and seminar blocks —
@@ -91,7 +91,7 @@ export function newText(partial = {}) {
 
 // ── relations ───────────────────────────────────────────────────────
 
-/** Map of parent_id -> child rows. Rebuilt per render; 229 rows is nothing. */
+/** Map of parent_id -> child rows. Rebuilt per render; at ~450 rows that is well under a millisecond. */
 export function childIndex(texts) {
   const m = new Map();
   for (const t of texts) {
@@ -333,7 +333,7 @@ export function poolCost(n) {
   };
 }
 
-// ── scores (all null until phase 2; hand-entry allowed in phase 1) ───
+// ── scores (from an evaluation, or typed in by hand) ────────────────
 
 /** Which block a score comes from: realized beats predicted for read texts. */
 export function scores(t) {
@@ -355,7 +355,7 @@ export function isScored(t) {
  * priority = value / cost^alpha, where value = w*abs + (1-w)*rel.
  *
  * Returns null — never NaN, never Infinity — when the inputs are not there,
- * which right now is every row in the file. Callers must handle null; that is
+ * which is still true of many rows. Callers must handle null; that is
  * cheaper than defending against NaN leaking into a comparator.
  */
 export function priority(t, w, alpha) {

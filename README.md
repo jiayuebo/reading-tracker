@@ -6,19 +6,31 @@ step, no framework, no dependencies, and no third-party scripts of any kind.
 This repository holds only the application shell. All data lives in a separate
 private repository and is fetched at runtime through the GitHub Contents API using
 a fine-grained token supplied by the user, so the published page contains nothing
-personal. A visitor without a token sees a prompt and nothing else.
+personal. A visitor without a token sees a prompt and none of the data.
 
-## Phase 1 scope
+## What it does
 
-Data layer, GitHub sync (UTF-8 base64 and conflict handling), text CRUD, queue
-view, triage view, quick-log, and JSON export/import. Scoring, subjects, projects
-and integrations are later phases; the schema already carries their fields.
+- **Queue, triage, quick-log and text detail.** Texts nest to any depth (book →
+  chapter → section), with drag-to-nest, bulk actions and DOI/ISBN/title lookup
+  against Crossref and OpenLibrary.
+- **Backfill and Verdicts.** Sweeps for filling in missing metadata and writing
+  verdicts on finished texts.
+- **Evaluate.** Exports a self-contained document to score in a chat, then validates
+  and merges the pasted-back scores. No model API key lives in the page.
+- **Compare and Pool.** Pairwise comparisons of read texts, ranked by Bradley-Terry
+  and used to audit the predicted scores.
+- **Subjects, Projects and Courses.** Topics with mastery levels, open questions
+  with provenance, and courses with dated sessions and syllabus import.
+- **Log.** Finished, abandoned and reread texts by date.
+- **Sync.** One JSON file in the private repository, autosaved; edits are mirrored
+  in `localStorage` and survive going offline. A save that GitHub rejects because
+  the file changed elsewhere is never merged automatically: you choose.
 
 ## Editing
 
 Change a file, commit, done. There is nothing to install and nothing to run.
 
-The sync logic has tests that need only Node (22 or later), no packages:
+The sync and data logic have tests that need only Node (22 or later), no packages:
 `node --test tests/`. They are not part of the page and load nothing at runtime.
 
 ## Token
