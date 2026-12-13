@@ -12,7 +12,7 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   classifyQuery, titleCase, lookup, authorsAgree, applyCandidate, rankCandidates,
-  previewChanges, alreadyHave,
+  previewChanges, alreadyHave, validISBN,
 } from '../js/lookup.js';
 
 // ── classifying the query ───────────────────────────────────────────
@@ -33,7 +33,28 @@ test('turns a JSTOR link into its 10.2307 DOI', () => {
 
 test('recognises ISBN-10 and ISBN-13 with or without hyphens', () => {
   assert.deepEqual(classifyQuery('978-0-19-824588-9'), { kind: 'isbn', value: '9780198245889' });
-  assert.deepEqual(classifyQuery('0-19-824588-x'), { kind: 'isbn', value: '019824588X' });
+  assert.deepEqual(classifyQuery('0 19 824588 2'), { kind: 'isbn', value: '0198245882' });
+  // X stands for 10 in the last place of an ISBN-10, in either case.
+  assert.deepEqual(classifyQuery('0-8044-2957-x'), { kind: 'isbn', value: '080442957X' });
+});
+
+test('an ISBN with a wrong check digit is flagged, not sent anywhere', async () => {
+  assert.deepEqual(classifyQuery('978-0-19-824588-0'), { kind: 'isbn', value: '9780198245880', invalid: true });
+  assert.equal(classifyQuery('1234567890').invalid, true);
+  assert.equal(classifyQuery('019824588X').invalid, true);
+  const calls = fakeFetch({ 'openlibrary.org': () => ({}) });
+  await assert.rejects(lookup('9780198245880'), /not a valid ISBN — its check digit/);
+  assert.equal(calls.length, 0);
+});
+
+test('ISBN check digits', () => {
+  for (const ok of ['9780198245889', '0198245882', '080442957X', '0262670011', '9790260000438']) {
+    assert.equal(validISBN(ok), true, ok);
+  }
+  // A 13-digit number outside the 978/979 book ranges is a barcode, not an ISBN.
+  for (const bad of ['9780198245880', '0198245883', '1234567890123', '5901234123457', 'X198245882']) {
+    assert.equal(validISBN(bad), false, bad);
+  }
 });
 
 test('anything else is a title; blank is empty', () => {
@@ -63,6 +84,12 @@ test('title case leaves a title alone when it is already cased', () => {
     'Mind & Language', 'McDowell on PhD Theses']) {
     assert.equal(titleCase(t), t);
   }
+});
+
+test('title case treats a slash as joining alternatives, not opening a phrase', () => {
+  assert.equal(titleCase('truth and/or consequences'), 'Truth and/or Consequences');
+  assert.equal(titleCase('the mind/brain identity theory'), 'The Mind/Brain Identity Theory');
+  assert.equal(titleCase('belief/desire psychology: a defence'), 'Belief/Desire Psychology: A Defence');
 });
 
 test('title case keeps foreign function words down only with evidence', () => {
@@ -185,11 +212,11 @@ test('an ISBN goes to OpenLibrary', async () => {
       },
     }),
   });
-  const [c] = await lookup('978-0-262-67001-8');
+  const [c] = await lookup('978-0-262-67001-2');
   assert.equal(c.title, 'Word and Object');
   assert.equal(c.year, 1960);
   assert.equal(c.pages, 294);
-  assert.equal(c.isbn, '9780262670018');
+  assert.equal(c.isbn, '9780262670012');
 });
 
 test('a title search merges both catalogues’ records of one work', async () => {

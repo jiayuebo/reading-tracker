@@ -47,11 +47,37 @@ export function classifyQuery(raw) {
     return { kind: 'doi', value: `10.2307/${id}`, via: 'JSTOR' };
   }
 
-  const digits = s.replace(/[\s-]/g, '');
-  if (/^\d{9}[\dXx]$/.test(digits) || /^\d{13}$/.test(digits)) {
-    return { kind: 'isbn', value: digits.toUpperCase() };
+  // Anything shaped like an ISBN is treated as one, valid or not: a run of ten
+  // or thirteen digits is never a title worth searching. A wrong check digit
+  // is almost always a typo, and asking OpenLibrary about it only comes back
+  // empty, so it is flagged here and refused in lookup() with a reason.
+  const digits = s.replace(/[\s-]/g, '').toUpperCase();
+  if (/^\d{9}[\dX]$/.test(digits) || /^\d{13}$/.test(digits)) {
+    const q = { kind: 'isbn', value: digits };
+    if (!validISBN(digits)) q.invalid = true;
+    return q;
   }
   return { kind: 'title', value: s };
+}
+
+/**
+ * ISBN check digits. ISBN-10: digits weighted 10 down to 1 sum to a multiple
+ * of 11, with X standing for 10 in the last place. ISBN-13: weights 1 and 3
+ * alternating sum to a multiple of 10, and the prefix is 978 or 979 (an EAN
+ * from any other range is a barcode, not a book).
+ */
+export function validISBN(digits) {
+  if (/^\d{9}[\dX]$/.test(digits)) {
+    let sum = 0;
+    for (let i = 0; i < 10; i++) sum += (10 - i) * (digits[i] === 'X' ? 10 : Number(digits[i]));
+    return sum % 11 === 0;
+  }
+  if (/^97[89]\d{10}$/.test(digits)) {
+    let sum = 0;
+    for (let i = 0; i < 13; i++) sum += (i % 2 ? 3 : 1) * Number(digits[i]);
+    return sum % 10 === 0;
+  }
+  return false;
 }
 
 /**
@@ -213,14 +239,18 @@ export function titleCase(input) {
     openSegment = /[:?!.—–]$/.test(t.trim());
     // Split on the separators that can sit inside a token. A hyphen makes a
     // compound and each part takes the ordinary rule — "Anti-Individualism".
-    // A dash or a slash starts a new phrase, so what follows is capitalised
-    // outright: without this, Crossref's "I.—COMPUTING MACHINERY" came back as
+    // A dash starts a new phrase, so what follows is capitalised outright:
+    // without this, Crossref's "I.—COMPUTING MACHINERY" came back as
     // "I.—computing Machinery".
+    //
+    // A slash is the exception among those: it joins alternatives — "and/or",
+    // "Mind/Brain" — more often than it opens a phrase, so what follows it takes
+    // the ordinary rule too. Forcing it turned "and/or" into "and/Or".
     const parts = t.split(/([-—–/])/);
     return parts.map((part, j) => {
       if (j % 2) return part;                       // the separator itself
       const prev = parts[j - 1];
-      const opensPhrase = prev === '—' || prev === '–' || prev === '/';
+      const opensPhrase = prev === '—' || prev === '–';
       return caseWord(part, (force && j === 0) || opensPhrase, foreign);
     }).join('');
   }).join('');
@@ -416,6 +446,9 @@ export async function lookup(raw, opts = {}) {
   }
 
   if (q.kind === 'isbn') {
+    if (q.invalid) {
+      throw new Error(`${q.value} is not a valid ISBN — its check digit does not match, so a digit is probably mistyped.`);
+    }
     const key = `ISBN:${q.value}`;
     const data = await getJSON(
       `${OPENLIBRARY}?bibkeys=${encodeURIComponent(key)}&format=json&jscmd=data`);
