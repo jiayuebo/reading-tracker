@@ -1,11 +1,11 @@
 // Schema helpers (spec §3).
 //
-// Rule for the whole file: the real data.json is SPARSE. At the original
-// import `reread_log` was absent from all 229 rows and `reread_wanted` from all
-// but 4, and `import` blocks carry a varying subset of their documented keys.
-// Nothing here may assume a key exists. Nothing here rewrites rows to add
-// missing keys either — that would turn a save into a whole-file diff. Read defensively, write full shapes only for
-// rows this app creates.
+// Rule for the whole file: data.json is SPARSE. Empty fields are left out when
+// a document is saved (compactText), and only newText's fields are filled back
+// in when it is loaded (hydrateText). Everything else — reread_log,
+// reread_wanted, doi, the varying keys of an `import` block — may be absent
+// from any row, so nothing here may assume such a key exists. Read
+// defensively; write full shapes only for rows this app creates.
 
 // `collection` is gone. It only ever held author blocks and seminar blocks —
 // Google Tasks scaffolding that duplicated information the rows already carry.
@@ -66,7 +66,7 @@ export function uniqueId(base, taken) {
   return `${base}-${n}`;
 }
 
-/** A complete text row, matching the shape already in data.json. */
+/** A complete text row: the shape every row has in memory (see hydrateText). */
 export function newText(partial = {}) {
   return {
     id: partial.id,
@@ -103,6 +103,97 @@ export function newText(partial = {}) {
     },
     ...(partial.extra || {}),
   };
+}
+
+// ── on disk sparse, in memory whole ─────────────────────────────────
+
+/**
+ * Every field of newText's shape, in its order, with the empty value it is
+ * filled with when absent. `undefined` marks a field that is never empty and
+ * is placed but never filled.
+ */
+const TEXT_SHAPE = [
+  ['id'], ['title', ''], ['authors', []], ['year', null], ['type'],
+  ['container', null], ['parent_id', null], ['status'], ['source'],
+  ['notes_written'], ['carded'], ['pages', null], ['est_hours', null], ['familiarity', null],
+  ['predicted', [['value_abs', null], ['value_rel', null], ['cost', null], ['date', null], ['rubric_version', null]]],
+  ['realized', [['value_abs', null], ['value_rel', null], ['cost', null], ['date', null]]],
+  ['latent', [['value_abs', null], ['value_rel', null], ['cost', null]]],
+  ['verdict', ''], ['notes_link', null], ['zotero_key', null],
+  ['subject_ids', []], ['project_ids', []], ['prerequisite_ids', []],
+  ['date_added', null], ['date_started', null], ['date_finished', null],
+  ['import', [['raw_title', null], ['source_notes', null], ['needs_container'], ['container_candidates', null]]],
+];
+
+function fill(obj, shape) {
+  const out = {};
+  for (const [k, empty] of shape) {
+    if (k in obj) {
+      const v = obj[k];
+      out[k] = Array.isArray(empty) && empty.length && v && typeof v === 'object' && !Array.isArray(v)
+        ? fill(v, empty) : v;
+    } else if (Array.isArray(empty) && empty.length) {
+      out[k] = fill({}, empty);
+    } else if (empty !== undefined) {
+      out[k] = Array.isArray(empty) ? [] : empty;
+    }
+  }
+  for (const k of Object.keys(obj)) if (!(k in out)) out[k] = obj[k];
+  return out;
+}
+
+/**
+ * A text row as the rest of the app expects it: every field of newText's
+ * shape present, the missing ones filled with their empty value, in newText's
+ * order, with any other fields after them as they were.
+ *
+ * data.json leaves empty fields out (see compactText), but the views were
+ * written against rows that carried every one of them, so a document is
+ * filled out once as it is loaded. Fields outside that shape — doi, journal,
+ * reread_log, the flags — stay absent when absent, as they always have.
+ */
+export function hydrateText(row) {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return row;
+  return fill(row, TEXT_SHAPE);
+}
+
+function compactValue(v) {
+  if (v === null || v === undefined || v === '') return undefined;
+  if (Array.isArray(v)) return v.length ? v : undefined;
+  if (typeof v === 'object') {
+    let out;
+    for (const [k, x] of Object.entries(v)) {
+      const c = compactValue(x);
+      if (c !== undefined) (out ??= {})[k] = c;
+    }
+    return out;
+  }
+  return v;
+}
+
+/**
+ * A text row as it is written to data.json: without null, empty-string,
+ * empty-array or all-empty-object fields, at any depth except inside arrays,
+ * whose entries are kept as they are. `false` is kept; it is a value.
+ *
+ * Empty fields were about half the file. Nothing in the app tells an empty
+ * field from an absent one, and hydrateText puts them back on load.
+ */
+export function compactText(row) {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return row;
+  return compactValue(row) ?? {};
+}
+
+/** The document with every text row compacted; the rest is untouched. */
+export function compactDoc(doc) {
+  if (!doc || !Array.isArray(doc.texts)) return doc;
+  return { ...doc, texts: doc.texts.map(compactText) };
+}
+
+/** Fill out every text row in place. For a document just read from disk. */
+export function hydrateDoc(doc) {
+  if (doc && Array.isArray(doc.texts)) doc.texts = doc.texts.map(hydrateText);
+  return doc;
 }
 
 // ── relations ───────────────────────────────────────────────────────

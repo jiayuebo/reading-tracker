@@ -1,7 +1,7 @@
 // Application state, local mirror, and the sync state machine (spec §2).
 
 import { getFile, putFile, GitHubError } from './github.js';
-import { emptyDoc, validateDoc } from './model.js';
+import { emptyDoc, validateDoc, compactDoc, hydrateDoc } from './model.js';
 
 const LS = {
   token: 'rt.token',
@@ -97,7 +97,9 @@ const replacedListeners = new Set();
 export function onDocReplaced(fn) { replacedListeners.add(fn); return () => replacedListeners.delete(fn); }
 
 function setDoc(doc) {
-  state.doc = doc;
+  // Every document enters here — from GitHub, the cache, an import, a restore —
+  // and data.json leaves empty fields out, so this is where rows are filled out.
+  state.doc = hydrateDoc(doc);
   for (const fn of [...replacedListeners]) {
     try { fn(); } catch (e) { console.error('[tracker] reset after document replaced', e); }
   }
@@ -133,12 +135,13 @@ export function savePrefs(patch) {
 // ── serialization ───────────────────────────────────────────────────
 
 /**
- * Two-space indent with non-ASCII left unescaped. Verified byte-identical to
- * the file already in the repo, so the first save this app makes produces a
- * diff of the actual edit rather than a reformat of every row.
+ * Two-space indent with non-ASCII left unescaped, and text rows without their
+ * empty fields (compactText). A file saved before compaction was introduced
+ * is rewritten once, on its next save; after that a save is a diff of the
+ * actual edit.
  */
 export function serialize(doc = state.doc) {
-  return JSON.stringify(doc, null, 2);
+  return JSON.stringify(compactDoc(doc), null, 2);
 }
 
 // ── local cache ─────────────────────────────────────────────────────
@@ -158,7 +161,7 @@ function writeCache() {
   if (state.pendingRestore) return;
   try {
     localStorage.setItem(LS.cache, JSON.stringify({
-      doc: state.doc,
+      doc: compactDoc(state.doc),
       sha: state.sha,
       dirty: state.dirty,
       savedAt: state.savedAt,

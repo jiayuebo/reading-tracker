@@ -88,6 +88,7 @@ kbd {
   background: var(--surface); padding: .6rem 1rem;
 }
 .skip:focus { left: .5rem; top: .5rem; }
+.noscript { padding: 2rem; }
 
 .sr-only {
   position: absolute; width: 1px; height: 1px; overflow: hidden;

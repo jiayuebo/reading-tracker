@@ -370,3 +370,21 @@ test('saved filters are merged over the defaults, not instead of them', async (t
   assert.equal(S.state.prefs.filters.familiarity, '', 'a default filter key is still present');
   assert.equal(S.state.prefs.filters.type, '');
 });
+
+// ── 7. compaction ───────────────────────────────────────────────────
+
+test('a save writes rows without empty fields; a load fills them back', async (t) => {
+  const S = await freshStore(t);
+  const row = S.state.doc.texts[0];
+  assert.deepEqual(row.subject_ids, [], 'filled out on load');
+  assert.equal(row.date_finished, null);
+  S.mutate(d => { d.texts[0].verdict = 'Good.'; d.texts[0].year = null; });
+  await S.save();
+  const onDisk = gh.doc().texts[0];
+  assert.deepEqual(onDisk, { id: 'a', title: 'A', status: 'queued', verdict: 'Good.' });
+  assert.deepEqual(cache().doc.texts[0], onDisk, 'the local mirror is compacted too');
+  assert.equal(S.state.doc.texts[0].year, null, 'memory keeps the full shape');
+  await S.load({ force: true });
+  assert.deepEqual(S.state.doc.texts[0].project_ids, []);
+  assert.equal(S.state.doc.texts[0].verdict, 'Good.');
+});

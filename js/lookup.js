@@ -14,7 +14,9 @@
 //     fetch carries an Origin header — on GitHub Pages, jiayuebo.github.io,
 //     which names the account. So a query is not anonymous; Settings says so.
 //   - Two more origins the page can reach. Both are disclosed in Settings and
-//     the whole feature can be switched off there.
+//     the whole feature can be switched off there. They are also the only
+//     hosts besides GitHub in index.html's connect-src: a new source needs
+//     adding there, or the browser refuses the request.
 //
 // Nothing here ever overwrites a field that already has a value.
 

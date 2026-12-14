@@ -24,7 +24,8 @@ personal. A visitor without a token sees a prompt and none of the data.
 - **Log.** Finished, abandoned and reread texts by date.
 - **Sync.** One JSON file in the private repository, autosaved; edits are mirrored
   in `localStorage` and survive going offline. A save that GitHub rejects because
-  the file changed elsewhere is never merged automatically: you choose.
+  the file changed elsewhere is never merged automatically: you choose. Empty
+  fields are left out of the file and filled back in when it is loaded.
 
 ## Editing
 
@@ -41,3 +42,9 @@ Create a fine-grained personal access token scoped to the data repository only,
 with `Contents: Read and write` and no other permission. Paste it into the app's
 settings screen. It is stored in `localStorage` on that device and is never
 committed here.
+
+Because the token is in `localStorage`, `index.html` carries a Content Security
+Policy: scripts and styles load only from this site, and the page can connect only
+to GitHub's API, Crossref and OpenLibrary. A lookup service added later needs its
+host added to `connect-src` there. A referrer policy keeps the page's address out
+of requests to those services.
