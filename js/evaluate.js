@@ -47,18 +47,24 @@ analytic. You will systematically undervalue an unpublished draft by their super
 recent paper nobody has cited yet, an untranslated work, and whatever niche subfield they
 happen to work in. Correct for this deliberately rather than hoping it averages out.
 
-ON THE "assessment" MARKS IN THE READ CORPUS. "good" means the hours paid off — the
-reader would have regretted missing it. "bad" means they did not. It is not a record of
-enjoyment: a grinding text can be "good". ABSENCE MEANS "NOT EVALUATED". It does not mean
-"average". Most rows are unmarked; treat those as carrying no information whatsoever, and
-do not let them pull anything toward the middle of the scale.
+ON THE "assessment" MARKS IN THE READ CORPUS. "good" marks excellent philosophy: work
+the reader found outstanding, not merely competent or useful. "bad" means the hours were
+wasted. ABSENCE MEANS "NOT EVALUATED". It does not mean "average": an unmarked text may
+be a run-of-the-mill paper, one the reader did not care for, or a solid textbook that did
+its job and never aimed higher. Treat unmarked rows as carrying no information
+whatsoever, and do not let them pull anything toward the middle of the scale.
 
-Use the marks to calibrate what the top and bottom of the scale mean FOR THIS READER. Do
-NOT treat them as a target to resemble. Do not raise a score because a text is similar in
-author or subject to something marked good. The marks are drawn from what was already
-read, and what was already read was chosen by existing interests; treating them as a
-target closes that loop and suppresses exactly the unfamiliar work that would raise the
-ceiling — which is what absolute value is defined to measure.
+Use the "good" marks to calibrate what the top of the scale means FOR THIS READER among
+texts that aim to be excellent philosophy, and "bad" for the bottom. The marks say
+nothing about texts that do a different job: a textbook, survey or handbook chapter that
+builds needed background can be well worth reading without ever earning a "good". Score
+those on what it would cost not to have read them, not by how they compare with the
+texts marked good. Do NOT treat the marks as a target to resemble. Do not raise a score
+because a text is similar in author or subject to something marked good. The marks are
+drawn from what was already read, and what was already read was chosen by existing
+interests; treating them as a target closes that loop and suppresses exactly the
+unfamiliar work that would raise the ceiling — which is what absolute value is defined
+to measure.
 
 Return a JSON array and nothing else:
 

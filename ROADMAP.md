@@ -38,7 +38,9 @@ Numbers match the original list. Nothing below is built unless it says so.
     does.
 - **11. Derive the Pool.** Build it from rules (for example, marked good, linked to
   a project, or confirmed from a syllabus), with manual additions and removals on
-  top, instead of picking every member by hand. If Compare moves to the queue
+  top, instead of picking every member by hand. Good marks alone are not enough:
+  they mark excellent philosophy, and texts that matter as background, such as
+  textbooks, go unmarked, so those need adding by hand or by another rule. If Compare moves to the queue
   (6), the Pool keeps its other use: the read texts given to an evaluation as
   context.
 
@@ -69,13 +71,13 @@ Numbers match the original list. Nothing below is built unless it says so.
 
 - **5. Predicted against marked, by order.** Only the order of the predicted
   scores matters for prioritizing, and neither side has a shared absolute scale,
-  so the check is ordinal:
-  - On a finished text, show where its predicted value fell among all predicted
-    values (a percentile) rather than the raw number.
-  - Over time, test whether texts marked good sit higher in that order than
-    unmarked ones (a rank statistic, close to `rankCorrelation` in
-    `js/compare.js`). This needs only the marks already given. It starts thin,
-    with few finished texts that were scored first, and grows as they are read.
+  so the check is ordinal: on a finished text, show where its predicted value
+  fell among all predicted values (a percentile) rather than the raw number, for
+  the reader to judge. Not a statistical test of good against unmarked: "good"
+  marks excellent philosophy, and unmarked covers everything from a dull paper to
+  a solid textbook, so that comparison would say little about value. Where marks
+  are summarised at all, compare texts of the same kind (articles with articles,
+  books with books) and leave textbooks and coursework out.
 
 ### Text detail
 
