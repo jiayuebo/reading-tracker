@@ -99,7 +99,8 @@ Numbers match the original list. Nothing below is built unless it says so.
   started from is known (its sha), so a three-way merge per row and field is
   possible: two devices that changed different texts or fields merge cleanly,
   and only edits to the same field still go to the conflict screen. This needs
-  careful tests; a wrong merge loses data silently.
+  careful tests; a wrong merge loses data silently. Less pressing once proposal
+  25 exists, since AI changes then never write the file directly.
 - **21. History of a text.** Every save is a commit in the data repository, so a
   panel on a text's page could list its past values from the commit history,
   fetched on demand.
@@ -114,6 +115,43 @@ Numbers match the original list. Nothing below is built unless it says so.
 - **24. Checks on every push.** A GitHub Actions workflow that runs
   `node --test tests/` with no packages. Optionally, JSDoc type annotations
   checked by `tsc --checkJs` in CI only, so the page still has no build step.
+
+### Changes from outside the app
+
+- **25. Proposed changes from an AI, reviewed in the app.** A way for an AI (a
+  script, Claude Code, another assistant) to suggest changes to the data without
+  writing to `data.json` itself. Built in this order:
+  1. **An inbox.** Proposals are files in the data repository, for example
+     `inbox/2026-12-16-scoring.json`. Each holds small operations (set predicted
+     scores on a row, add an open question to a project, link a text to a
+     project, mark a text read), each with a reason and its source (a file, a
+     paper, a scoring run). An "Incoming" screen lists them to accept or reject,
+     one by one or by batch. Accepted operations go through the app's normal
+     edit path, so autosave, undo and the local copy behave as for any edit,
+     and the inbox file is then removed or marked done. Because proposals sit
+     in their own files, they never conflict with an open tab, and nothing
+     changes until the reader accepts it, which keeps the rule that mastery is
+     asserted by the reader, never inferred.
+  2. **A command-line tool** in this repository: a Node script reusing the
+     app's own modules (the schema, `validateDoc`, compaction, and the scoring
+     paste-back checker), signed in through `gh` rather than the browser's
+     token. Commands like `export-for-scoring`, `propose` and, for changes the
+     reader trusts, `apply`. Its first use replaces the copy-and-paste scoring
+     loop: build the export, run Claude Code non-interactively (`claude -p`, on
+     the existing subscription rather than a paid API key), check the reply, and
+     file the scores as a proposal. (This absorbs proposal 4.)
+  3. **Surveys of the reader's writing.** Read seminar papers, drafts and notes,
+     and propose project summaries, open questions and linked texts; texts cited
+     in a bibliography as probably read, with approximate dates; and a termly
+     review of subjects.
+  4. **Optionally, a local MCP server** wrapping the command-line tool, so an
+     assistant can call it directly (`list_queue`, `propose_project_update`).
+
+  Risks: text an AI reads (notes with pasted passages, say) may carry
+  instructions meant for it, and the inbox is what keeps that from reaching the
+  data unreviewed. Too many low-quality proposals make review a chore, so they
+  should be grouped by source and run. The inbox format needs a version number
+  and a validator of its own.
 
 ## Needs planning
 
@@ -130,12 +168,10 @@ Numbers match the original list. Nothing below is built unless it says so.
 
 ## Under discussion
 
-- **3. A middle mark.** Leaving a text unmarked already means "fine". The open
-  question is whether "bad" is used enough to anchor the low end of the scoring
-  scale.
-- **4. Cheaper scoring.** An API key costs extra. A local script could run
-  Claude Code in non-interactive mode (`claude -p`), which uses the existing
-  subscription, to score new or stale rows and commit the result.
+- **3. A record of "paid off".** "good" marks excellent philosophy and an
+  unmarked text carries no signal, so nothing records whether a text was worth
+  its hours (a solid textbook, say). If that is ever wanted, it would be a
+  separate flag, not a change to what "good" means.
 
 ## Lower priority
 
