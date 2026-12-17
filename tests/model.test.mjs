@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { removeTexts, daysSinceISO, todayISO, newText, compactText, hydrateText, compactDoc, hydrateDoc } from '../js/model.js';
+import { removeTexts, daysSinceISO, todayISO, newText, compactText, hydrateText, compactDoc, hydrateDoc, byPriority } from '../js/model.js';
 
 function doc() {
   return {
@@ -157,4 +157,20 @@ test('a compacted document round-trips; only texts are compacted', () => {
   assert.deepEqual(hydrateDoc(saved), doc);
   assert.equal(doc.texts[0].subject_ids.length, 0, 'compacting does not touch the document in memory');
   assert.ok('subject_ids' in doc.texts[0]);
+});
+
+test('byPriority: scored first by priority, then newest added, undated last, then title', () => {
+  const r = (id, extra = {}) => ({ id, title: id, predicted: {}, realized: {}, ...extra });
+  const scored = (id, v, cost, extra) => r(id, { predicted: { value_abs: v, value_rel: v, cost }, ...extra });
+  const rows = [
+    r('b-old', { date_added: '2025-01-01' }),
+    r('undated'),
+    scored('low', 4, 2),
+    r('new', { date_added: '2026-06-01' }),
+    scored('high', 8, 2),
+    r('a-old', { date_added: '2025-01-01' }),
+    r('The c-old', { date_added: '2025-01-01' }),
+  ];
+  const out = rows.slice().sort(byPriority(0.7, 0.7)).map(t => t.id);
+  assert.deepEqual(out, ['high', 'low', 'new', 'a-old', 'b-old', 'The c-old', 'undated']);
 });

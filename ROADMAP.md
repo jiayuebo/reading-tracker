@@ -10,6 +10,34 @@ Numbers match the original list. Nothing below is built unless it says so.
   document is loaded (`compactText` / `hydrateText` in `js/model.js`). The local
   copy in `localStorage` is compacted the same way. The first save after this
   rewrites the whole file once; after that, saves are diffs of the edit.
+- **6. Compare queued texts on "which would you rather read next?"** Compare now
+  opens on this question (`#/compare`); the old question about read texts is
+  kept as a second mode (`#/compare/regret`) and stays the check on the
+  predicted scores until proposal 5 can take that over. As decided:
+  - **Pairing similar texts.** A new text is first compared with the nearest
+    one sharing its container, a project, a subject or an author; later
+    questions increasingly bridge unrelated texts, which the fit needs to put
+    groups into one order. Pairs the data already settles (a text and its
+    parent, chapters with a reading order, prerequisites) are never asked.
+  - **What it feeds.** A queue sort, "Your order, then priority": texts with
+    answers first in your order, then the rest by priority. Opt-in for now; to
+    become the default once a few sittings show the order is right. Not yet a
+    term in priority itself; that waits for real data.
+  - **Which texts.** Queued and reading texts, less required course readings
+    with an upcoming session (optional and past-due ones take part). A book in
+    play stands for its own queued chapters, which the queue already orders.
+    At most 30 are ranked at once: those with answers, then never-compared
+    texts from the top of the priority order, which decides only who is asked
+    about, never the ranking. Ranking within a project, by following the
+    queue's filter, can come later if it is wanted.
+  - **Changes over time.** An answer's weight halves every 60 days and is gone
+    after 240 (`decayWeight` in `js/compare.js`), rather than tied to terms,
+    which the data does not record. Answers are still kept in the file; only
+    the fit forgets them.
+  - **Prerequisites.** Only a direct prerequisite blocks a pair, not a chain.
+  - **Relative value.** These answers may later check the predicted relative
+    values, after the fact. They are not to go into the Evaluate export, which
+    would make that check circular.
 - **23. Security headers.** `index.html` has a Content Security Policy (scripts
   and styles from this site only; connections only to GitHub's API, Crossref and
   OpenLibrary) and a `no-referrer` policy. The boot guard moved from an inline
@@ -19,30 +47,14 @@ Numbers match the original list. Nothing below is built unless it says so.
 
 ### Compare and Pool
 
-- **6. Compare queued texts on "which would you rather read next?"** This replaces
-  ranking read texts on "which would you more regret never having read?" The
-  problem it answers is that very different texts are hard to rank against each
-  other. Design questions:
-  - **Pair similar texts.** Today a text with no answers yet is paired with a
-    random neighbour, so early rounds match up texts with nothing in common.
-    Pairing within a project, subject, author or container first, and only
-    later across them, may matter more than which question is asked.
-  - **What the ranking feeds.** It could order the queue directly (a sort
-    option), or act as one input to priority beside the predicted scores.
-  - **What happens to the audit.** Comparisons of read texts were the check on
-    the predicted scores. If Compare moves to the queue, either keep a read-text
-    mode for that, or let proposal 5 (predicted against marked) take over that
-    job.
-  - **Changes over time.** "Which next" answers depend on where your work is,
-    so old answers should count for less, or expire, the way relative value
-    does.
 - **11. Derive the Pool.** Build it from rules (for example, marked good, linked to
   a project, or confirmed from a syllabus), with manual additions and removals on
   top, instead of picking every member by hand. Good marks alone are not enough:
   they mark excellent philosophy, and texts that matter as background, such as
-  textbooks, go unmarked, so those need adding by hand or by another rule. If Compare moves to the queue
-  (6), the Pool keeps its other use: the read texts given to an evaluation as
-  context.
+  textbooks, go unmarked, so those need adding by hand or by another rule. Now
+  that Compare asks about the queue (6), the Pool keeps its other uses: the read
+  texts given to an evaluation as context, and the default set for the regret
+  question.
 
 ### Queue and capture
 

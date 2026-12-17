@@ -477,6 +477,30 @@ export function priority(t, w, alpha) {
   return Number.isFinite(p) ? p : null;
 }
 
+/**
+ * The queue's default order, as a comparator: priority highest first, rows
+ * without one after every row with one, then newest added, then title, so the
+ * order never jitters. Rows with no date added go last among equals.
+ *
+ * Shared by the queue's "Priority" sort and by Compare, which brings texts
+ * into its "next" ranking in this order (compare.js contenders).
+ */
+export function byPriority(w, alpha) {
+  return (a, b) => {
+    const pa = priority(a, w, alpha), pb = priority(b, w, alpha);
+    if (pa != null && pb == null) return -1;
+    if (pa == null && pb != null) return 1;
+    if (pa != null && pb != null && pa !== pb) return pb - pa;
+    const da = a.date_added || '', db = b.date_added || '';
+    if (da !== db) {
+      if (!da) return 1;
+      if (!db) return -1;
+      return da > db ? -1 : 1;
+    }
+    return sortKeyTitle(a).localeCompare(sortKeyTitle(b));
+  };
+}
+
 /** Spec §4: the read/card quadrant. Needs both value axes. */
 export function quadrant(t, midpoint = 5) {
   const s = scores(t);

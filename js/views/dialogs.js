@@ -540,7 +540,7 @@ export function helpDialog() {
     ['x', 'Queue: select the focused row for a bulk action'],
     ['1 – 5', 'Backfill: accept that match (Enter accepts the first; ← goes back)'],
     ['1 – 9', 'Triage: use that neighbouring title as the parent'],
-    ['1 / 2 / 3', 'Compare: left / can’t separate / right (also ← and →); s skip, u undo'], ['s / x / u', 'Backfill: skip / nothing to find / undo'],
+    ['1 / 2 / 3', 'Compare (what next, or regret of read texts): left / can’t separate / right (also ← and →); s skip, u undo'], ['s / x / u', 'Backfill: skip / nothing to find / undo'],
     ['Cmd/Ctrl S', 'Save now'], ['?', 'This help'], ['Esc', 'Close'],
   ];
   return openDialog(

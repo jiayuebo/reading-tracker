@@ -6,6 +6,10 @@
 // the default set compared, and a ranking takes about n·log n answers to settle,
 // so its size is once again a cost worth seeing before growing it.
 //
+// Since roadmap 6 the default Compare question is "which would you rather read
+// next?", asked of queued texts; the pool is what the regret question, kept as
+// the check on the predicted scores, compares by default (#/compare/regret).
+//
 // It keeps a second use that survives the revision, and may be the better one:
 // it is a standing statement of which read texts actually matter, which makes it
 // the right subset to hand an evaluator as corpus context when the whole read
@@ -87,8 +91,8 @@ export function renderPool(root, ctx) {
 
     h('p.notice.quiet',
       'Two uses. These are the read texts handed to an evaluation as corpus context, and the set '
-      + 'you compare by default. Texts read but never confirmed from a syllabus are excluded '
-      + 'automatically (spec §10).'),
+      + 'the regret question compares by default, as the check on the predicted scores. Texts read '
+      + 'but never confirmed from a syllabus are excluded automatically (spec §10).'),
 
     chosen.length ? comparePanel(chosen.length, answered.length) : null,
     chosen.length ? readiness(chosen, missingYear) : null,
@@ -148,7 +152,7 @@ function comparePanel(n, answered) {
         h('strong', `${n} texts`), ' · ',
         `${answered} comparison${answered === 1 ? '' : 's'} answered`,
         n > 1 ? ` · about ${target} to settle a ranking` : null),
-      n > 1 ? h('a.button.primary', { href: '#/compare' }, answered ? 'Keep comparing' : 'Compare') : null),
+      n > 1 ? h('a.button.primary', { href: '#/compare/regret' }, answered ? 'Keep comparing' : 'Compare') : null),
     h('p.hint', 'Which would you more regret never having read? Asked of two texts at a time, in '
       + 'sittings of twenty. The ranking is recomputed from your answers and never saved, and each '
       + 'text added to the pool adds a few more to the total.'));

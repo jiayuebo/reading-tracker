@@ -19,11 +19,12 @@ import { state, savePrefs, mutate } from '../store.js';
 import {
   childIndex, byIdIndex, containerName, unreadPrerequisites, groupKey, MAX_DEPTH, descendantIds,
   authorLine, priority, isScored, scores, sortKeyTitle, fold, matchesQuery, todayISO, orderOf,
-  poolEligible, inPool, removeTexts,
+  poolEligible, inPool, removeTexts, byPriority,
 } from '../model.js';
 import { rowPicker } from './row-picker.js';
 import { rereadDialog } from './dialogs.js';
 import { dueDates, formatDay } from '../courses.js';
+import { nextRanking, byNextThenPriority } from '../compare.js';
 
 // Checkboxes, unioned — not a dropdown of preset combinations. A dropdown made
 // "queued" and "queued + reading" look like two unrelated modes when one is a
@@ -93,6 +94,7 @@ function statusesOf(f) {
 
 const SORTS = {
   smart: 'Priority, then date added',
+  next: 'Your order, then priority',
   'added-desc': 'Date added — newest',
   'added-asc': 'Date added — oldest',
   title: 'Title',
@@ -110,7 +112,7 @@ export function renderQueue(root, ctx) {
   const statuses = statusesOf(f);
   const inScope = t => statuses.includes(t.status) || (statuses.includes('reread') && wantsReread(t));
   const visible = texts.filter(inScope).filter(t => matches(t, f, byId));
-  const ordered = sortRows(visible, prefs);
+  const ordered = sortRows(visible, prefs, doc);
 
   const cols = visibleColumns(ordered, prefs);
   const anyScored = texts.some(isScored);
@@ -167,6 +169,12 @@ export function renderQueue(root, ctx) {
 
     !anyScored ? h('p.notice.quiet',
       'No scores yet. Sorted by date added; value and cost can be typed in by hand on any text, and the priority sort switches on by itself once they exist.',
+    ) : null,
+
+    prefs.sort === 'next' && !nextFit(doc, prefs.w, prefs.alpha).used ? h('p.notice.quiet',
+      'Nothing compared yet, so this is the priority order. ',
+      h('a', { href: '#/compare' }, 'Compare'),
+      ' asks which of two queued texts you would rather read next, and the texts you answer about move to the top in your order.',
     ) : null,
 
     anyScored ? sliders(prefs) : null,
@@ -513,8 +521,23 @@ function titleCmp(a, b) {
   return sortKeyTitle(a).localeCompare(sortKeyTitle(b));
 }
 
-function sortRows(rows, prefs) {
+/**
+ * The "next" ranking (Compare), kept until the document or the weights move:
+ * it is a fit over up to thirty texts, cheap, but not free on every keystroke
+ * of a search that changes neither.
+ */
+let nextMemo = { doc: null, rev: -1, w: null, alpha: null, fit: null };
+function nextFit(doc, w, alpha) {
+  if (nextMemo.doc !== doc || nextMemo.rev !== state.rev || nextMemo.w !== w || nextMemo.alpha !== alpha) {
+    const { fit } = nextRanking(doc, { due: dueDates(doc), w, alpha });
+    nextMemo = { doc, rev: state.rev, w, alpha, fit };
+  }
+  return nextMemo.fit;
+}
+
+function sortRows(rows, prefs, doc) {
   const { sort, w, alpha } = prefs;
+  const smart = sort === 'next' ? byNextThenPriority(nextFit(doc, w, alpha), w, alpha) : byPriority(w, alpha);
   const out = rows.slice();
   out.sort((a, b) => {
     switch (sort) {
@@ -528,14 +551,9 @@ function sortRows(rows, prefs) {
         if (!bb) return -1;
         return fold(aa).localeCompare(fold(bb)) || titleCmp(a, b);
       }
+      case 'next':
       case 'smart':
-      default: {
-        const pa = priority(a, w, alpha), pb = priority(b, w, alpha);
-        if (pa != null && pb == null) return -1;
-        if (pa == null && pb != null) return 1;
-        if (pa != null && pb != null && pa !== pb) return pb - pa;
-        return dateCmp(a, b, 'desc') || titleCmp(a, b);
-      }
+      default: return smart(a, b);
     }
   });
   return out;

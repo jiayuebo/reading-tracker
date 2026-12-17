@@ -149,7 +149,7 @@ function render() {
       else if (r.name === 'subjects') renderSubjects(view, ctx);
       else if (r.name === 'subject' && r.arg) renderSubjectDetail(view, ctx, r.arg);
       else if (r.name === 'verdicts') renderVerdicts(view, ctx, { arrived });
-      else if (r.name === 'compare') renderCompare(view, ctx);
+      else if (r.name === 'compare') renderCompare(view, ctx, r.arg);
       else if (r.name === 'projects') renderProjects(view, ctx);
       else if (r.name === 'project' && r.arg) renderProjectDetail(view, ctx, r.arg);
       else if (r.name === 'courses') renderCourses(view, ctx);
@@ -263,6 +263,7 @@ function renderNav(r) {
     triageCount || r.name === 'triage'
       ? navLink('#/triage', triageCount ? `Triage ${triageCount}` : 'Triage', r.name === 'triage')
       : null,
+    navLink('#/compare', 'Compare', r.name === 'compare'),
     navLink('#/log', 'Log', r.name === 'log'),
     navLink('#/verdicts', 'Verdicts', r.name === 'verdicts'),
     navLink('#/backfill', 'Backfill', r.name === 'backfill'),
